@@ -1,8 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, serieContrat, initiales, teintePersonne } from './modele.js';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=6';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=6';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=6';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, serieContrat, initiales, teintePersonne } from './modele.js?v=6';
 
+const VERSION = '6';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -211,7 +212,8 @@ function afficherNav(actif) {
     <span class="bas"></span>
     ${entree('import', 'Importer Jira', 'import')}
     <button class="entree" data-action="theme">${icone('theme')}<span class="nom">Jour ou nuit</span></button>
-    <button class="entree" data-action="deconnexion">${icone('sortie')}<span class="nom">Déconnexion</span></button>`;
+    <button class="entree" data-action="deconnexion">${icone('sortie')}<span class="nom">Déconnexion</span></button>
+    <span class="version">version ${VERSION}</span>`;
 }
 
 function entete(titre, sousTitre = '', relief = false) {
@@ -361,17 +363,17 @@ function vueAujourdhui() {
     <div class="contrat">${slots}${((s) => `<div class="serie"><b>${s}</b>jour${s > 1 ? 's' : ''}<br>tenu${s > 1 ? 's' : ''}</div>`)(serieContrat(etat.taches, jour))}</div>
     <div class="deux-colonnes">
       <div>
-        ${cartesActions ? `<div class="titre"><h2>À traiter</h2><small>Les messages sont prêts à copier</small></div><section class="grille">${cartesActions}</section>` : ''}
+        ${cartesActions ? `<div class="titre"><h2>À traiter</h2></div><section class="grille">${cartesActions}</section>` : ''}
         <div class="titre"><h2>À faire aujourd'hui</h2></div>
         <section class="carte">
-          ${duJour.length ? `<ul class="taches">${duJour.map((t) => ligneTache(t, { contexte: true })).join('')}</ul>` : '<p class="doux" style="margin:0">Aucune tâche pour aujourd\'hui. Ajoute-en une ici, ou depuis une demande avec le bouton "Aujourd\'hui".</p>'}
+          ${duJour.length ? `<ul class="taches">${duJour.map((t) => ligneTache(t, { contexte: true })).join('')}</ul>` : ''}
           ${formulaireTache(`data-jour="${jour}"`, 'Ajouter une tâche pour aujourd\'hui')}
         </section>
-        <div class="titre"><h2>Mes demandes en route</h2><small>${actives.length} en cours, les plus récemment actives d'abord</small><a class="bouton second petit pousse" href="#demandes">Tout voir</a></div>
+        <div class="titre"><h2>Mes demandes en route</h2><small>${actives.length} en cours</small><a class="bouton second petit pousse" href="#demandes">Tout voir</a></div>
         <section class="grille">${actives.slice(0, 6).map((d) => carteDemande(d)).join('') || '<p class="vide">Aucune demande. Importe tes tickets Jira pour commencer.</p>'}</section>
-        <div class="titre"><h2>Projets</h2><small>Projets et immersions</small><a class="bouton second petit pousse" href="#projets">Tout voir</a></div>
+        <div class="titre"><h2>Projets</h2><a class="bouton second petit pousse" href="#projets">Tout voir</a></div>
         <section class="grille">${cartesProjets() || '<p class="vide">Aucun projet pour l\'instant.</p>'}</section>
-        <div class="titre"><h2>Hors tickets</h2><small>Tes tâches personnelles</small></div>
+        <div class="titre"><h2>Hors tickets</h2></div>
         <section class="grille">${cartePerso()}</section>
       </div>
       <aside class="cote">
@@ -429,7 +431,7 @@ function vueDemandes() {
   return `${entete('Demandes', resume)}
     <div class="filtres">${lignes}${etapes}
       <div><label class="case"><input type="checkbox" data-action="demandes-finies" ${etat.demandesFinies ? 'checked' : ''}> Montrer aussi les demandes livrées ou abandonnées</label>
-      ${filtres.length ? '<a class="bouton second petit" href="#demandes">Effacer les filtres</a>' : '<span class="doux" style="font-size:13px">Clique sur plusieurs pastilles pour croiser les filtres.</span>'}</div>
+      ${filtres.length ? '<a class="bouton second petit" href="#demandes">Effacer les filtres</a>' : ''}</div>
     </div>
     ${legendeFiliales()}
     <section class="grille" style="margin-top:12px">${liste.map((d) => carteDemande(d, filtres)).join('') || '<p class="vide">Aucune demande ne correspond à tous ces filtres. <a href="#demandes">Effacer les filtres</a></p>'}</section>
@@ -439,7 +441,7 @@ function vueDemandes() {
 function sansDemande() {
   const orphelins = etat.tickets.filter((t) => t.responsable === moi() && t.projet !== 'NUMEVO' && ticketOuvert(t, etat.etats) && !etat.demandeDuTicket.has(t.cle) && !etat.projetDuTicket.has(t.cle));
   if (!orphelins.length) return '';
-  return `<div class="titre"><h2>Tickets à toi sans demande</h2><small>Aucun NUMEVO ne leur est lié dans Jira</small></div>
+  return `<div class="titre"><h2>Tickets à toi sans demande</h2></div>
     <section>${orphelins.map((t) => ligneTicket(t)).join('')}</section>`;
 }
 
@@ -461,7 +463,7 @@ function vueTableau() {
         <div class="pied">${d.attente ? '<i class="point"></i>En attente' : ''}${d.origineEtape === 'main' ? '<span>placée à la main</span>' : ''}</div></article>`).join('')}
     </section>`;
   }).join('');
-  return `${entete('Tableau', 'Les demandes avancent toutes seules à chaque import. Tu peux aussi glisser une carte pour la placer à la main.')}
+  return `${entete('Tableau')}
     ${legendeFiliales()}
     <div class="tableau" style="margin-top:12px">${colonnes}</div>`;
 }
@@ -494,24 +496,24 @@ function cartePerso() {
   const taches = tachesPerso();
   return `<article class="carte chantier divers"><span class="nature">Personnel</span>
     <ul class="taches">${taches.map((t) => ligneTache(t)).join('')}</ul>
-    ${taches.length ? '' : '<p class="doux" style="margin:0">Congés à poser, sport du midi, rendez-vous. Rien pour l\'instant.</p>'}
+    
     ${formulaireTache('', 'Ajouter une tâche personnelle')}</article>`;
 }
 
 function vueProjets() {
-  return `${entete('Projets', 'Les projets et les immersions. Les projets suivis dans Jira reprennent leurs tickets tout seuls.')}
+  return `${entete('Projets')}
     <div class="titre"><h2>Nouveau projet</h2></div>
     <form class="carte nouveau-chantier" data-form="chantier">
       <input type="text" name="titre" placeholder="Nom du projet ou de l'immersion" aria-label="Nom" required>
       <select name="nature" aria-label="Nature"><option value="projet">Projet</option><option value="immersion">Immersion</option></select>
       <button class="bouton" type="submit">Créer</button>
     </form>
-    <div class="titre"><h2>En cours</h2><small>Une demande rejoint un projet quand elle porte une étiquette du même nom</small></div>
+    <div class="titre"><h2>En cours</h2></div>
     <section class="grille">${cartesProjets() || '<p class="vide">Aucun projet pour l\'instant.</p>'}</section>`;
 }
 
 function vueHors() {
-  return `${entete('Hors tickets', 'Tes tâches personnelles, sans lien avec les tickets ni les projets.')}
+  return `${entete('Hors tickets')}
     <section class="grille" style="margin-top:22px">${cartePerso()}</section>`;
 }
 
@@ -534,7 +536,7 @@ async function panneauProjet(id) {
     <div class="panneau-tete"><div class="gros"><div><span class="numevo">${NATURES[pr.nature] || 'Projet'}</span>${pr.sujet.code ? `<span class="cle">Jira ${n(pr.sujet.code)}</span>` : ''}</div><h2>${n(pr.titre)}</h2></div>
       <button class="bouton second" data-action="fermer">Fermer</button></div>
     ${pr.tickets.length ? `<div class="section"><h3>Tickets du projet</h3>${pr.tickets.map((t) => ligneTicket(t)).join('')}</div>` : ''}
-    <div class="section"><h3>Demandes liées <small>celles qui portent l'étiquette ${n(pr.titre)}</small></h3>
+    <div class="section"><h3>Demandes liées</h3>
       ${pr.demandes.length ? `<div class="grille">${pr.demandes.map((d) => carteDemande(d)).join('')}</div>` : `<p class="doux" style="margin:0">Aucune. Ajoute l'étiquette "${n(pr.titre)}" sur une demande pour la relier à ce projet.</p>`}</div>
     <div class="section"><h3>Tâches</h3><div class="carte"><ul class="taches">${taches.map((t) => ligneTache(t)).join('')}</ul>${formulaireTache(`data-sujet="${pr.id}"`)}</div></div>
     <div class="section"><h3>Fil du projet <small>${notes.length} notes</small></h3>${blocNotes(notes, `data-sujet="${pr.id}"`)}</div>
@@ -599,7 +601,7 @@ function vueTickets() {
   const f = etat.filtresTickets;
   const projets = [...new Set(etat.tickets.map((t) => t.projet))].sort();
   const { html, compte } = listeTickets();
-  return `${entete(f.portee === 'regul' && !etat.recherche ? 'À régulariser' : 'Tous les tickets', f.portee === 'regul' && !etat.recherche ? 'Tes tickets NUMEVO et AMOA ouverts dont l\'échéance est dépassée ou la criticité absente.' : 'La liste complète, liés compris. Les demandes restent le point d\'entrée habituel.')}
+  return `${entete(f.portee === 'regul' && !etat.recherche ? 'À régulariser' : 'Tous les tickets', '')}
     <div class="barre-filtres">
       <label>Portée<select data-filtre="portee">
         ${[['miens', 'Mes tickets'], ['suivis', 'Tickets suivis'], ['tous', 'Tous, liés compris'], ['regul', 'À régulariser']].map(([v, l]) => `<option value="${v}" ${f.portee === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -723,7 +725,10 @@ async function panneauDemande(cle) {
     const retirable = famille === 'etiquette' && manuelles.includes(nom);
     return `<span class="groupe"><button class="lien-bouton" style="text-decoration:none;font-weight:600" data-action="groupe" data-famille="${famille}" data-nom="${n(nom)}">${n(nom)}</button>${retirable ? ` <button class="lien-bouton" style="text-decoration:none" data-action="groupe-retirer" data-sujet="${d.id}" data-nom="${n(nom)}" aria-label="Retirer l'étiquette ${n(nom)}">×</button>` : ''}</span>`;
   })).join('');
-  const toutes = [...inventaireGroupes(etat.demandes).etiquette.keys()];
+  const connues = new Map();
+  for (const e of [...inventaireGroupes(etat.demandes).etiquette.keys(), ...etat.projets.map((pr) => pr.titre), ...etat.tickets.flatMap((t) => t.themes || [])]) if (!connues.has(e.toLowerCase())) connues.set(e.toLowerCase(), e);
+  const portees = new Set(d.groupes.etiquette.map((e) => e.toLowerCase()));
+  const suggestions = [...connues.values()].filter((e) => !portees.has(e.toLowerCase())).sort((a, b) => a.localeCompare(b, 'fr'));
 
   ouvrirPanneau(`
     <div class="panneau-tete"><div class="gros"><div>${puceNumevo(d)}${lienJira(d.cle, 'Ouvrir dans Jira')}</div><h2>${n(d.titre)}</h2></div>
@@ -737,10 +742,12 @@ async function panneauDemande(cle) {
       ${d.attente ? '<div class="marque attente" style="margin-top:10px"><i class="point"></i>En attente</div>' : ''}
     </div>
 
-    <div class="section"><h3>Groupes <small>clique pour voir les demandes du même groupe</small></h3>
+    <div class="section"><h3>Groupes</h3>
       <div class="groupes">${autos}
-        <form class="ajout-groupe" data-form="groupe" data-sujet="${d.id}"><input type="text" name="nom" list="liste-etiquettes" placeholder="Ajouter une étiquette" aria-label="Ajouter une étiquette" required><button class="bouton second petit" type="submit">Ajouter</button></form>
-        <datalist id="liste-etiquettes">${toutes.map((e) => `<option value="${n(e)}">`).join('')}</datalist></div></div>
+</div>
+      <div class="groupes" style="margin-top:10px"><span class="doux" style="font-size:13px">Ajouter</span>
+        ${suggestions.map((e) => `<button class="groupe suggestion" data-action="groupe-ajouter" data-sujet="${d.id}" data-nom="${n(e)}">+ ${n(e)}</button>`).join('')}
+        <form class="ajout-groupe" data-form="groupe" data-sujet="${d.id}"><input type="text" name="nom" placeholder="Autre étiquette" aria-label="Nouvelle étiquette" autocomplete="off" required><button class="bouton second petit" type="submit">Ajouter</button></form></div></div>
 
     <div class="section"><h3>Tickets</h3>
       ${d.numevo ? ligneTicket(d.numevo) : ''}
@@ -751,7 +758,7 @@ async function panneauDemande(cle) {
     <div class="section"><h3>Tâches</h3><div class="carte">
       <ul class="taches">${taches.map((t) => ligneTache(t)).join('')}</ul>${formulaireTache(`data-sujet="${d.id}"`)}</div></div>
 
-    <div class="section"><h3>Fil de la demande <small>${notes.length} notes, tous tickets confondus</small></h3>
+    <div class="section"><h3>Fil de la demande <small>${notes.length} notes</small></h3>
       ${blocNotes(notes, `data-sujet="${d.id}" data-ticket="${n(d.cle)}"`)}</div>
 
     <div class="section"><details><summary>Descriptif de la demande</summary><div class="texte-jira carte" style="margin-top:8px">${rendreTexteJira(descriptif || 'Aucun descriptif.')}</div></details></div>`);
@@ -809,10 +816,10 @@ function vueImport() {
   const libelles = { jql_hebdo: 'Chaque semaine (tout ce qui a bougé en 7 jours)', jql_init: 'Mise en place (tes tickets ouverts)' };
   const requetes = Object.entries(libelles).filter(([cle]) => etat.reglages[cle]).map(([cle, libelle]) => `
     <div class="requete"><strong>${libelle}</strong><code>${n(etat.reglages[cle])}</code><button type="button" class="bouton second petit" data-action="copier-reglage" data-cle="${cle}">Copier</button></div>`).join('');
-  return `${entete('Importer Jira', 'Atlas se met à jour à partir d\'un export CSV de Jira.')}
+  return `${entete('Importer Jira')}
     <div class="pile">
       <div class="carte"><h2>Déposer un export</h2>
-        <p>Dans Jira, lance la recherche puis choisis Exporter, CSV (tous les champs). Dépose le fichier ici sans l'ouvrir dans Excel.</p>
+        <p class="doux">Export Jira au format CSV (tous les champs).</p>
         <input type="file" id="fichiers" accept=".csv,text/csv" multiple>
         <label class="case"><input type="checkbox" id="import-tout"> Garder tous les tickets du fichier, sans filtrer</label>
         <button type="button" class="bouton" data-action="importer">Importer</button>
@@ -984,6 +991,7 @@ document.addEventListener('click', (evenement) => {
       'contrat-retirer': () => majTache(id, { contrat: false }),
       'contrat-nouveau': () => { etat.slotOuvert = Number(action.dataset.slot); dessinerFond(); const champ = document.querySelector('.pari.libre input'); if (champ) champ.focus(); },
       'groupe': () => basculerFiltre(action.dataset.famille, action.dataset.nom),
+      'groupe-ajouter': () => { const s = etat.sujets.find((x) => x.id === action.dataset.sujet); const nom = action.dataset.nom; return majSujet(s.id, { groupes: [...new Set([...(s.groupes || []), nom])], groupes_exclus: (s.groupes_exclus || []).filter((g) => g !== nom) }); },
       'groupe-retirer': () => { const s = etat.sujets.find((x) => x.id === action.dataset.sujet); return majSujet(s.id, { groupes: (s.groupes || []).filter((g) => g !== action.dataset.nom), groupes_exclus: [...new Set([...(s.groupes_exclus || []), action.dataset.nom])] }); },
       'chantier-clore': async () => { fermerPanneau(); await majSujet(id, { clos: true }); },
       'theme': () => {
