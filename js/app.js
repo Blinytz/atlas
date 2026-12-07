@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=6';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=6';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=6';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, serieContrat, initiales, teintePersonne } from './modele.js?v=6';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=7';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=7';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=7';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=7';
 
-const VERSION = '6';
+const VERSION = '7';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -15,6 +15,7 @@ const etat = {
   texteRecherche: '', recherche: null, infoRecherche: '',
   triTickets: 'maj_jira', filtresTickets: { portee: 'miens', projet: '', theme: '', ouverts: true },
   demandesFinies: false, slotOuvert: null,
+  vues: {}, vuesDepuis: 0, anneau: null, vientDeCocher: null, origine: null, recap: null,
 };
 
 const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj';
@@ -74,6 +75,45 @@ async function toutLire(table, colonnes, ordre) {
 }
 
 const moi = () => etat.reglages.jira_identifiant;
+
+// Types d'action : une liste fermée, chacun avec son pictogramme et sa couleur (définie dans la feuille de style)
+const ACTIONS = { 'Répondre': 'repondre', 'Relancer': 'relancer', 'Tester': 'tester', 'Rédiger': 'rediger', 'Décider': 'decider', 'Mettre à jour Jira': 'majjira', 'Attendre': 'attendre' };
+const SYNONYMES_ACTION = { Trancher: 'Décider', Valider: 'Décider', Recetter: 'Tester', 'Écrire': 'Rédiger' };
+function typeAction(nom) {
+  const type = SYNONYMES_ACTION[nom] || nom;
+  return ACTIONS[type] ? { nom: type, code: ACTIONS[type] } : { nom: nom || 'À traiter', code: 'autre' };
+}
+
+// Ce que j'ai déjà vu : pour chaque demande, la date de dernière activité au moment où je l'ai ouverte
+function lireVues() {
+  try {
+    etat.vues = JSON.parse(localStorage.getItem('atlas-vues') || '{}') || {};
+    etat.vuesDepuis = Number(localStorage.getItem('atlas-vues-depuis'));
+    if (!etat.vuesDepuis) {
+      etat.vuesDepuis = Date.now() - 3 * 86400000;
+      localStorage.setItem('atlas-vues-depuis', String(etat.vuesDepuis));
+    }
+  } catch (e) { etat.vues = {}; etat.vuesDepuis = Date.now() - 3 * 86400000; }
+}
+function estNouvelle(d) {
+  if (!d.derniereActivite) return false;
+  const activite = Date.parse(d.derniereActivite);
+  const vue = etat.vues[d.cle];
+  return activite > (vue ? Date.parse(vue) : etat.vuesDepuis);
+}
+function marquerVue(d) {
+  if (!d.derniereActivite || !estNouvelle(d)) return;
+  etat.vues[d.cle] = d.derniereActivite;
+  try { localStorage.setItem('atlas-vues', JSON.stringify(etat.vues)); } catch (e) { /* stockage indisponible : la pastille reviendra à la prochaine visite */ }
+  document.querySelectorAll(`[data-aller="demande/${CSS.escape(d.cle)}"]`).forEach((carte) => { carte.classList.remove('nouveau'); const p = carte.querySelector('.neuf'); if (p) p.remove(); });
+}
+/** Qui a la main sur une demande : la plus récente indication portée par le NUMEVO ou ses AMOA. */
+function mainDemande(d) {
+  const porteurs = [d.numevo, ...d.amoa].filter((t) => t && t.main_chez);
+  if (!porteurs.length) return null;
+  porteurs.sort((a, b) => String(b.main_depuis || '').localeCompare(String(a.main_depuis || '')));
+  return { qui: porteurs[0].main_chez, depuis: porteurs[0].main_depuis };
+}
 const rangEtape = (etape) => ETAPES.indexOf(etape) + 1; // 0 si inconnue
 
 function lienJira(cle, libelle = 'Jira') {
@@ -106,6 +146,14 @@ const ICONES = {
   import: '<path d="M10 3v10M6 9l4 4 4-4M3.5 16.5h13" stroke-linecap="round" stroke-linejoin="round"/>',
   theme: '<path d="M16.5 11.5A7 7 0 0 1 8.500 3.500a7 7 0 1 0 8 8z" stroke-linejoin="round"/>',
   sortie: '<path d="M8 3.500H4.500v13H8M12.500 6.500 16 10l-3.500 3.500M16 10H8" stroke-linecap="round" stroke-linejoin="round"/>',
+  repondre: '<path d="M8 5 3.5 9.5 8 14M3.5 9.5H12a4.5 4.5 0 0 1 4.5 4.5v1" stroke-linecap="round" stroke-linejoin="round"/>',
+  relancer: '<path d="M5 14V9a5 5 0 0 1 10 0v5l1.5 1.5h-13zM8.5 17.5a1.5 1.5 0 0 0 3 0" stroke-linejoin="round"/>',
+  tester: '<path d="M7.5 3h5M8.5 3v5L4 15.5a1 1 0 0 0 .9 1.5h10.2a1 1 0 0 0 .9-1.5L11.5 8V3M6.5 12.5h7" stroke-linecap="round" stroke-linejoin="round"/>',
+  rediger: '<path d="m4 16 1-4 9-9 3 3-9 9zM12.5 4.5l3 3" stroke-linejoin="round"/>',
+  decider: '<path d="M10 17V9M10 9 5.5 4.5M10 9l4.5-4.5M3 4.5h3.5v3.5M17 4.5h-3.5v3.5" stroke-linecap="round" stroke-linejoin="round"/>',
+  majjira: '<path d="M16 10a6 6 0 1 1-2-4.5M16.5 3v3.5H13" stroke-linecap="round" stroke-linejoin="round"/>',
+  attendre: '<path d="M6 3h8M6 17h8M6.5 3c0 4 7 4 7 7s-7 3-7 7M13.5 3c0 4-7 4-7 7s7 3 7 7" stroke-linecap="round"/>',
+  autre: '<circle cx="10" cy="10" r="7.5"/><path d="M10 6v4.5M10 13.5v.5" stroke-linecap="round"/>',
   loupe: '<circle cx="9" cy="9" r="5.5"/><path d="m13.5 13.5 4 4" stroke-linecap="round"/>',
 };
 const icone = (nom) => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">${ICONES[nom].replace(/(\d)\.(\d)00/g, '$1.$2')}</svg>`;
@@ -131,6 +179,7 @@ async function ouvrirApplication() {
       return;
     }
     etat.etats = new Map(etats.map((e) => [e.etat, e]));
+    lireVues();
     await charger();
     $('#ecran-connexion').hidden = true;
     $('#application').hidden = false;
@@ -187,7 +236,9 @@ function construire() {
 
 function aRegulariser() {
   const jour = aujourdhui();
-  const miens = etat.tickets.filter((t) => (t.projet === 'NUMEVO' || t.projet === 'AMOA') && t.responsable === moi() && ticketOuvert(t, etat.etats));
+  // Un sujet est à moi dès que son NUMEVO ou un de ses AMOA est à mon nom : ses deux niveaux sont alors à régulariser
+  const duSujet = (t) => { const d = etat.demandeDuTicket.get(t.cle); return Boolean(d && ((d.numevo && d.numevo.cle === t.cle) || d.amoa.some((x) => x.cle === t.cle))); };
+  const miens = etat.tickets.filter((t) => (t.projet === 'NUMEVO' || t.projet === 'AMOA') && (t.responsable === moi() || duSujet(t)) && ticketOuvert(t, etat.etats));
   return {
     retards: miens.filter((t) => t.echeance && t.echeance < jour),
     sansCriticite: miens.filter((t) => t.criticite == null),
@@ -199,59 +250,65 @@ function aRegulariser() {
 function afficherNav(actif) {
   const r = aRegulariser();
   const total = new Set([...r.retards, ...r.sansCriticite].map((t) => t.cle)).size;
-  const entree = (hash, nom, ic, extra = '') => `<a class="entree ${actif === hash ? 'ici' : ''}" href="#${hash}">${icone(ic)}<span class="nom">${nom}</span>${extra}</a>`;
+  const onglet = (hash, nom) => `<a class="entree ${actif === hash ? 'ici' : ''}" href="#${hash}"><span class="nom">${nom}</span></a>`;
   $('#nav').innerHTML = `
     <a class="logo" href="#aujourdhui"><svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><circle cx="14" cy="14" r="12.5" stroke="currentColor" stroke-width="2"/><path d="M18.8 9.2 15.6 15.6 9.2 18.8 12.4 12.4z" fill="#f4c64f" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Atlas</a>
-    ${entree('aujourdhui', 'Aujourd\'hui', 'jour')}
-    ${entree('demandes', 'Demandes', 'demandes')}
-    ${entree('tableau', 'Tableau', 'tableau')}
-    ${entree('projets', 'Projets', 'projets')}
-    ${entree('hors', 'Hors tickets', 'hors')}
-    ${entree('tickets', 'Tous les tickets', 'tickets')}
-    ${entree('tickets/regul', 'À régulariser', 'regul', total ? `<span class="compte">${total}</span>` : '')}
-    <span class="bas"></span>
-    ${entree('import', 'Importer Jira', 'import')}
-    <button class="entree" data-action="theme">${icone('theme')}<span class="nom">Jour ou nuit</span></button>
-    <button class="entree" data-action="deconnexion">${icone('sortie')}<span class="nom">Déconnexion</span></button>
-    <span class="version">version ${VERSION}</span>`;
+    <div class="onglets">
+      ${onglet('aujourdhui', 'Aujourd\'hui')}${onglet('demandes', 'Demandes')}${onglet('tableau', 'Tableau')}${onglet('projets', 'Projets')}${onglet('hors', 'Hors tickets')}${onglet('tickets', 'Tickets')}
+    </div>
+    <label class="recherche">${icone('loupe')}<input type="search" id="recherche" placeholder="Chercher un ticket, une note" aria-label="Recherche" autocomplete="off"><kbd>Ctrl K</kbd></label>
+    <div class="outils-nav">
+      <a class="outil alerte ${actif === 'tickets/regul' ? 'ici' : ''}" href="#tickets/regul" title="À régulariser" aria-label="À régulariser${total ? ` : ${total}` : ''}">${icone('regul')}${total ? `<span class="compte">${total}</span>` : ''}</a>
+      <a class="outil ${actif === 'import' ? 'ici' : ''}" href="#import" title="Importer Jira" aria-label="Importer Jira">${icone('import')}</a>
+      <button class="outil" data-action="theme" title="Jour ou nuit" aria-label="Jour ou nuit">${icone('theme')}</button>
+      <button class="outil" data-action="deconnexion" title="Déconnexion" aria-label="Déconnexion">${icone('sortie')}</button>
+      <span class="version">v${VERSION}</span>
+    </div>`;
 }
 
-function entete(titre, sousTitre = '', relief = false) {
-  return `<header class="haut">
-    ${relief ? `<svg class="relief" viewBox="0 0 900 260" preserveAspectRatio="xMidYMid slice" fill="none" stroke="var(--trait)" stroke-width="1.3" aria-hidden="true">
-      <path d="M520 300c-30-70 10-150 90-170s170 20 200 90"/><path d="M560 300c-20-55 15-110 75-125s125 15 150 70"/><path d="M600 300c-12-38 14-74 54-84s84 10 100 46"/>
-      <path d="M640 300c-6-22 10-42 34-48s50 6 60 28"/><path d="M430 300c-60-110 20-250 170-270s290 60 320 190"/><path d="M350 300C270 150 400-20 610-40s400 90 430 270"/>
-      <path d="M-40 60c80-50 180-40 240 20s40 150-40 200"/><path d="M-40 110c60-36 130-28 174 16s30 108-28 146"/></svg>` : ''}
-    <h1>${n(titre)}</h1>
-    ${sousTitre ? `<p>${n(sousTitre)}</p>` : ''}
-    <label class="recherche">${icone('loupe')}<input type="search" id="recherche" placeholder="Chercher un ticket, une note" aria-label="Recherche" autocomplete="off"><kbd>Ctrl K</kbd></label>
-  </header>`;
+function entete(titre, sousTitre = '', droite = '') {
+  return `<header class="haut"><div><h1>${n(titre)}</h1>${sousTitre ? `<p>${n(sousTitre)}</p>` : ''}</div>${droite}</header>`;
 }
 
 const COULEURS_FILIALES = { Sider: 'var(--f-sider)', MPS: 'var(--f-mps)', Bricodeal: 'var(--f-bricodeal)', 'Qérys': 'var(--f-qerys)' };
-/** Pastille du numéro de demande, colorée selon la filiale (deux filiales : deux couleurs). */
-function puceNumevo(d, attributs = '') {
-  const couleurs = d.groupes.filiale.map((f) => COULEURS_FILIALES[f]).filter(Boolean);
-  let fond = 'var(--f-aucune)';
-  if (couleurs.length === 1) [fond] = couleurs;
-  else if (couleurs.length === 2) fond = `linear-gradient(100deg, ${couleurs[0]} 50%, ${couleurs[1]} 50%)`;
-  else if (couleurs.length > 2) fond = 'var(--f-plusieurs)';
+/** Couleurs d'une demande : celle de sa filiale (deux filiales : deux couleurs). */
+function couleursDemande(d) {
+  const c = d.groupes.filiale.map((f) => COULEURS_FILIALES[f]).filter(Boolean);
+  if (c.length === 1) return [c[0], c[0]];
+  if (c.length === 2) return c;
+  return c.length > 2 ? ['var(--f-plusieurs)', 'var(--f-plusieurs)'] : ['var(--f-aucune)', 'var(--f-aucune)'];
+}
+function numeroDemande(cle) {
+  const i = cle.lastIndexOf('-');
+  return i < 0 ? ['', cle] : [cle.slice(0, i), cle.slice(i + 1)];
+}
+/** Petit dossard : le numéro de la demande, à la couleur de la filiale. */
+function puceNumevo(d, lien = false) {
+  const [c1, c2] = couleursDemande(d);
+  const [prefixe, numero] = numeroDemande(d.cle);
   const titre = d.groupes.filiale.length ? d.groupes.filiale.join(', ') : 'Filiale non renseignée';
-  return `<span class="numevo" style="background:${fond}" title="${n(titre)}" ${attributs}>${n(d.cle)}</span>`;
+  const balise = lien ? `a href="#demande/${n(d.cle)}"` : 'span';
+  return `<${balise} class="numevo" style="--cf:${c1};--cf2:${c2}" title="${n(titre)}">${n(prefixe)} <b>${n(numero)}</b></${lien ? 'a' : 'span'}>`;
 }
 function legendeFiliales() {
   const item = (nom, fond) => `<span><i style="background:${fond}"></i>${nom}</span>`;
   return `<div class="legende">Couleur du numéro ${Object.entries(COULEURS_FILIALES).map(([nom, c]) => item(nom, c)).join('')}${item('Plus de deux filiales', 'var(--f-plusieurs)')}${item('Non renseignée', 'var(--f-aucune)')}</div>`;
 }
 
-function route(d) {
-  const points = ETAPES.map((_, i) => `<i class="t${i + 1} ${i + 1 < d.rang + 1 ? 'fait' : ''} ${i === d.rang ? 'ici' : ''}"></i>`).join('');
-  return `<div class="route" role="img" aria-label="Étape ${d.rang + 1} sur 7">${points.replace(/fait ici/g, 'ici')}</div>`;
+/** Avancement en sept segments. "depuis" : rang avant le dernier import, pour animer les segments gagnés. */
+function route(d, depuis = null) {
+  const [c1] = couleursDemande(d);
+  const segments = ETAPES.map((_, i) => {
+    if (i > d.rang) return '<i></i>';
+    if (depuis != null && i > depuis) return `<i class="plein gagne" style="animation-delay:${0.5 + (i - depuis - 1) * 0.3}s"></i>`;
+    return '<i class="plein"></i>';
+  }).join('');
+  return `<div class="segs" style="--c:${c1}" role="img" aria-label="Étape ${d.rang + 1} sur 7">${segments}</div>`;
 }
 
-function pucesGroupes(d, filtres = []) {
+function pucesGroupes(d, filtres = [], familles = Object.keys(FAMILLES)) {
   const puces = [];
-  for (const famille of Object.keys(FAMILLES)) {
+  for (const famille of familles) {
     for (const nom of d.groupes[famille]) {
       const actif = filtres.some((f) => f.famille === famille && f.nom === nom);
       puces.push(`<button class="groupe ${actif ? 'actif' : ''}" data-action="groupe" data-famille="${famille}" data-nom="${n(nom)}" title="Voir toutes les demandes ${n(FAMILLES[famille].toLowerCase())} ${n(nom)}">${n(nom)}</button>`);
@@ -260,20 +317,72 @@ function pucesGroupes(d, filtres = []) {
   return puces.length ? `<div class="groupes">${puces.join('')}</div>` : '';
 }
 
-function carteDemande(d, filtres = []) {
+/** Prochaine action d'un sujet : la tâche ouverte dont l'échéance est la plus proche (sans échéance : la plus ancienne). */
+function prochaineAction(sujetId) {
+  const ouvertes = etat.taches.filter((t) => t.sujet_id === sujetId && t.statut !== 'fait');
+  if (!ouvertes.length) return null;
+  ouvertes.sort((a, b) => String(a.echeance || '9999').localeCompare(String(b.echeance || '9999')) || String(a.cree_le || '').localeCompare(String(b.cree_le || '')));
+  const t = ouvertes[0];
+  return { titre: t.titre, echeance: t.echeance || null, retard: Boolean(t.echeance && t.echeance < aujourdhui()), autres: ouvertes.length - 1 };
+}
+/** "3 déc." : une date de jour, sans l'année tant que c'est l'année en cours. */
+function jourCourt(jour) {
+  const d = new Date(`${jour}T12:00:00`);
+  return new Intl.DateTimeFormat('fr-FR', d.getFullYear() === new Date().getFullYear() ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' }).format(d);
+}
+function etiquetteEcheance(echeance, retard) {
+  if (!echeance) return '';
+  const texte = echeance === aujourdhui() ? 'aujourd\'hui' : jourCourt(echeance);
+  return `<time class="${retard ? 'retard' : ''}">${retard ? 'en retard, ' : ''}${n(texte)}</time>`;
+}
+function blocProchaine(sujetId) {
+  const p = prochaineAction(sujetId);
+  if (!p) return '<div class="prochaine aucune"><small>Prochaine action</small><span>Aucune pour l\'instant</span></div>';
+  return `<div class="prochaine ${p.retard ? 'retard' : ''}"><small>Prochaine action${p.autres ? `, puis ${p.autres} autre${p.autres > 1 ? 's' : ''}` : ''}</small><span>${n(p.titre)}</span>${etiquetteEcheance(p.echeance, p.retard)}</div>`;
+}
+
+/** Tampon posé sur le dossard, et indication "la carte attend quelqu'un d'autre". */
+function tamponDemande(d) {
+  const main = mainDemande(d);
+  const ailleurs = Boolean(main && main.qui !== moi());
+  if (d.etape === 'Livré') return { html: '<span class="tampon livre">Livré</span>', attend: false, main };
+  if (d.etape === 'Abandonné') return { html: '<span class="tampon abandon">Abandonné</span>', attend: true, main };
+  if (ailleurs) return { html: `<span class="tampon" title="La main est chez ${n(main.qui)}">Attend ${n(main.qui)}</span>`, attend: true, main };
+  if (d.attente) return { html: '<span class="tampon">En attente</span>', attend: true, main };
+  return { html: '', attend: false, main };
+}
+
+function carteDemande(d, filtres = [], depuis = null) {
+  const [c1, c2] = couleursDemande(d);
+  const [prefixe, numero] = numeroDemande(d.cle);
+  const tampon = tamponDemande(d);
+  const nouvelle = estNouvelle(d);
   const amoa = d.amoa.length
     ? d.amoa.map((a) => `<span class="cle">${n(a.cle)}</span>`).join('')
     : '<span>Pas encore de ticket AMOA</span>';
   const tech = d.techniques.length ? `<span class="cle">${d.techniques.length} ticket${d.techniques.length > 1 ? 's' : ''} technique${d.techniques.length > 1 ? 's' : ''}</span>` : '';
-  const prochaine = etat.taches.find((t) => t.sujet_id === d.id && t.statut !== 'fait');
-  return `<article class="carte sujet cliquable" data-aller="demande/${n(d.cle)}" tabindex="0">
-    <div class="tete"><div>${puceNumevo(d)}${lienJira(d.cle)}</div><h3>${n(d.titre)}</h3></div>
-    <div class="cles">${amoa}${tech}</div>
-    ${route(d)}
-    <div class="etape"><b class="teinte t${d.rang + 1}">${n(d.etape)}</b><span>${d.derniereActivite ? `a bougé ${n(ilYA(d.derniereActivite))}` : ''}</span></div>
-    ${d.attente ? '<div class="marque attente"><i class="point"></i>En attente</div>' : ''}
-    ${prochaine ? `<p class="suite"><strong>Ensuite</strong> ${n(prochaine.titre)}</p>` : ''}
-    ${pucesGroupes(d, filtres)}
+  const filiales = d.groupes.filiale.map((nom) => `<button class="filiale ${filtres.some((f) => f.famille === 'filiale' && f.nom === nom) ? 'actif' : ''}" data-action="groupe" data-famille="filiale" data-nom="${n(nom)}" title="Voir toutes les demandes ${n(nom)}">${n(nom)}</button>`).join('');
+  let main = '';
+  if (tampon.main && !d.finie) {
+    main = tampon.main.qui === moi()
+      ? '<div class="marque a-moi">La main est à toi</div>'
+      : `<div class="marque">${avatar(tampon.main.qui)}La main est chez ${n(tampon.main.qui)}${tampon.main.depuis ? ` depuis ${n(ilYA(tampon.main.depuis))}` : ''}</div>`;
+  }
+  return `<article class="carte sujet dossard cliquable ${tampon.attend ? 'attend' : ''} ${nouvelle ? 'nouveau' : ''}" style="--cf:${c1};--cf2:${c2}" data-aller="demande/${n(d.cle)}" tabindex="0">
+    ${nouvelle ? '<i class="neuf" title="A bougé depuis ta dernière visite"></i>' : ''}
+    <div class="talon">
+      <div class="no"><small>${n(prefixe)}</small><b>${n(numero)}</b></div>
+      <div class="droite"><b class="teinte t${d.rang + 1}">${n(d.etape)}</b>${tampon.html}<span class="filiales">${filiales}</span></div>
+    </div>
+    <div class="corps">
+      <h3>${n(d.titre)}</h3>
+      ${route(d, depuis)}
+      <div class="sous-segs"><span>${d.rang + 1} sur 7</span><span>${d.derniereActivite ? `a bougé ${n(ilYA(d.derniereActivite))}` : ''}</span></div>
+      <div class="cles">${amoa}${tech}${lienJira(d.cle)}</div>
+      ${main}
+      ${d.finie ? '' : blocProchaine(d.id)}
+      ${pucesGroupes(d, filtres, ['outil', 'etiquette'])}
+    </div>
   </article>`;
 }
 
@@ -284,22 +393,23 @@ function ligneTache(t, { contexte = false } = {}) {
   if (contexte && t.sujet_id) {
     const d = etat.demandes.find((x) => x.id === t.sujet_id);
     const c = etat.projets.find((x) => x.id === t.sujet_id);
-    if (d) chip = ` <a class="cle" href="#demande/${n(d.cle)}">${n(d.cle)}</a>`;
+    if (d) chip = ` ${puceNumevo(d, true)}`;
     else if (c) chip = ` <span class="cle">${n(c.titre)}</span>`;
   }
   const prevue = t.jour_prevu === jour;
-  return `<li class="tache ${faite ? 'faite' : ''}">
+  return `<li class="tache ${faite ? 'faite' : ''} ${etat.vientDeCocher === t.id ? 'vient' : ''}">
     <button class="coche" data-action="tache-cocher" data-id="${t.id}" aria-label="${faite ? 'Rouvrir' : 'Terminer'} la tâche"></button>
     <span class="nom">${n(t.titre)}${chip}</span>
     <span class="outils">
       ${faite ? '' : `<button class="bouton second petit" data-action="tache-jour" data-id="${t.id}">${prevue ? 'Plus tard' : 'Aujourd\'hui'}</button>`}
+      <input type="date" class="date-tache" data-echeance="${t.id}" value="${n(t.echeance || '')}" aria-label="Échéance de la tâche" title="Échéance">
       <button class="bouton second petit" data-action="tache-supprimer" data-id="${t.id}" aria-label="Supprimer la tâche">×</button>
     </span>
-    ${t.echeance ? `<time>${dateCourte(t.echeance)}</time>` : ''}
+    ${t.echeance ? etiquetteEcheance(t.echeance, !faite && t.echeance < jour) : ''}
   </li>`;
 }
 function formulaireTache(attributs, libelle = 'Ajouter une tâche') {
-  return `<form class="ajout-tache" data-form="tache" ${attributs}><input type="text" name="titre" placeholder="${n(libelle)}" aria-label="${n(libelle)}" required><button class="bouton second" type="submit">Ajouter</button></form>`;
+  return `<form class="ajout-tache" data-form="tache" ${attributs}><input type="text" name="titre" placeholder="${n(libelle)}" aria-label="${n(libelle)}" required><input type="date" name="echeance" aria-label="Échéance" title="Échéance (facultative)"><button class="bouton second" type="submit">Ajouter</button></form>`;
 }
 
 // ---------- Vue Aujourd'hui ----------
@@ -307,34 +417,47 @@ function formulaireTache(attributs, libelle = 'Ajouter une tâche') {
 function vueAujourdhui() {
   const jour = aujourdhui();
   const contrat = etat.taches.filter((t) => t.contrat && t.jour_prevu === jour).slice(0, 3);
-  const duJour = etat.taches.filter((t) => !(t.contrat && t.jour_prevu === jour) && (
+  // Engagements non tenus du dernier jour de contrat : proposés à la reprise, jamais reportés d'office
+  const anciens = etat.taches.filter((t) => t.contrat && t.jour_prevu && t.jour_prevu < jour && t.statut !== 'fait');
+  const dernierJour = anciens.map((t) => t.jour_prevu).sort().pop();
+  const reprises = contrat.length < 3 ? anciens.filter((t) => t.jour_prevu === dernierJour) : [];
+  const enReprise = new Set(reprises.map((t) => t.id));
+  const duJour = etat.taches.filter((t) => !(t.contrat && t.jour_prevu === jour) && !enReprise.has(t.id) && (
     (t.statut !== 'fait' && ((t.jour_prevu && t.jour_prevu <= jour) || (t.echeance && t.echeance <= jour)))
     || (t.statut === 'fait' && jourLocal(t.fait_le) === jour)));
   duJour.sort((a, b) => (a.statut === 'fait') - (b.statut === 'fait'));
   const ouvertes = duJour.filter((t) => t.statut !== 'fait').length + contrat.filter((t) => t.statut !== 'fait').length;
-  const limite = new Date(Date.now() - 3 * 86400000).toISOString();
   const actives = etat.demandes.filter((d) => !d.finie).sort((a, b) => String(b.derniereActivite || '').localeCompare(String(a.derniereActivite || '')));
-  const bougees = actives.filter((d) => d.derniereActivite && d.derniereActivite >= limite).length;
+  const nouvelles = actives.filter(estNouvelle).length;
   const dateLongue = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
-  const sousTitre = `${ouvertes ? `${ouvertes} tâche${ouvertes > 1 ? 's' : ''} à faire aujourd'hui` : 'Rien de prévu pour l\'instant'}. ${bougees} demande${bougees > 1 ? 's ont' : ' a'} bougé ces trois derniers jours.`;
+  const sousTitre = `${ouvertes ? `${ouvertes} tâche${ouvertes > 1 ? 's' : ''} à faire aujourd'hui` : 'Rien de prévu pour l\'instant'}. ${nouvelles ? `${nouvelles} demande${nouvelles > 1 ? 's ont' : ' a'} bougé depuis ta dernière visite.` : 'Rien de neuf sur tes demandes.'}`;
+
+  const tenus = contrat.filter((t) => t.statut === 'fait').length;
+  const part = contrat.length ? tenus / contrat.length : 0;
+  const anneau = `<div class="anneau" data-p="${part}" style="--p:${part}" role="img" aria-label="Contrat du jour : ${tenus} sur ${contrat.length}">
+    <div>${contrat.length ? `<b>${tenus}/${contrat.length}</b>contrat<br>du jour` : 'contrat<br>à choisir'}</div></div>`;
 
   const slots = [0, 1, 2].map((i) => {
     const t = contrat[i];
-    if (t) return `<div class="pari ${t.statut === 'fait' ? 'tenu' : ''}" role="button" tabindex="0" data-action="tache-cocher" data-id="${t.id}">
+    if (t) return `<div class="pari ${t.statut === 'fait' ? 'tenu' : ''} ${etat.vientDeCocher === t.id ? 'vient' : ''}" role="button" tabindex="0" data-action="tache-cocher" data-id="${t.id}">
       <i class="rond"></i><span class="libelle">${n(t.titre)}</span>
       <button class="retirer" data-action="contrat-retirer" data-id="${t.id}" aria-label="Retirer du contrat">×</button></div>`;
     if (etat.slotOuvert === i) return `<div class="pari libre"><form data-form="tache" data-contrat="1" data-jour="${jour}"><input type="text" name="titre" placeholder="Ce que tu t'engages à finir" aria-label="Engagement du jour" required><button class="bouton" type="submit">OK</button></form></div>`;
     return `<button class="pari libre" data-action="contrat-nouveau" data-slot="${i}">Choisir un engagement</button>`;
   }).join('');
+  const blocReprises = reprises.length ? `<div class="reprises"><span class="doux">Non tenu le ${n(jourCourt(dernierJour))}</span>${reprises.map((t) => `<span class="reprise">${n(t.titre)}
+      <button class="bouton petit" data-action="contrat-reprendre" data-id="${t.id}">Reprendre</button>
+      <button class="bouton second petit" data-action="contrat-laisser" data-id="${t.id}">Laisser</button></span>`).join('')}</div>` : '';
 
   const actions = etat.tickets.filter((t) => t.action_type && ticketOuvert(t, etat.etats));
   const cartesActions = actions.map((t) => {
     const d = etat.demandeDuTicket.get(t.cle);
-    return `<article class="carte sujet">
-      <div class="etape"><b class="teinte t${(['Relancer', 'Répondre', 'Tester', 'Mettre à jour Jira', 'Trancher'].indexOf(t.action_type) % 7) + 1}">${n(t.action_type)}</b><span>${t.action_maj ? `rédigé ${n(ilYA(t.action_maj))}` : ''}</span></div>
+    const type = typeAction(t.action_type);
+    return `<article class="carte action a-${type.code}">
+      <div class="type">${icone(type.code)}<b>${n(type.nom)}</b><span>${t.action_maj ? `rédigé ${n(ilYA(t.action_maj))}` : ''}</span></div>
       <h3>${n(t.action_objet || '')}</h3>
-      ${t.action_destinataire ? `<div class="marque">${avatar(t.action_destinataire)}Pour ${n(t.action_destinataire)}</div>` : ''}
-      <div class="cles"><a class="cle" href="#${d ? `demande/${n(d.cle)}` : `ticket/${n(t.cle)}`}">${n(d ? d.cle : t.cle)}</a>${lienJira(t.cle)}</div>
+      ${t.action_destinataire ? `<div class="pour">${avatar(t.action_destinataire)}Pour ${n(t.action_destinataire)}</div>` : ''}
+      <div class="cles">${d ? puceNumevo(d, true) : `<a class="cle" href="#ticket/${n(t.cle)}">${n(t.cle)}</a>`}${d && d.cle !== t.cle ? `<a class="cle" href="#ticket/${n(t.cle)}">${n(t.cle)}</a>` : ''}${lienJira(t.cle)}</div>
       ${t.action_message ? `<div><button class="bouton" data-action="copier-message" data-cle="${n(t.cle)}">Copier le message</button></div>` : ''}
     </article>`;
   }).join('');
@@ -348,7 +471,7 @@ function vueAujourdhui() {
   }).slice(0, 7).map((r) => {
     const d = etat.demandeDuTicket.get(r.ticket_cle);
     return `<button data-aller="${d ? `demande/${n(d.cle)}` : `ticket/${n(r.ticket_cle)}`}">
-      ${avatar(r.auteur)}<span class="qui"><b>${n(r.auteur || 'Inconnu')}</b><span class="cle">${n(d ? d.cle : r.ticket_cle)}</span><time>${n(ilYA(r.date_note))}</time></span>
+      ${avatar(r.auteur)}<span class="qui"><b>${n(r.auteur || 'Inconnu')}</b>${d ? puceNumevo(d) : `<span class="cle">${n(r.ticket_cle)}</span>`}<time>${n(ilYA(r.date_note))}</time></span>
       <p>${n(texteBrut(r.texte, 110))}</p></button>`;
   }).join('');
 
@@ -358,9 +481,12 @@ function vueAujourdhui() {
   const parJour = semaine.map((j) => etat.taches.filter((t) => t.statut === 'fait' && jourLocal(t.fait_le) === j).length);
   const max = Math.max(1, ...parJour);
   const totalSemaine = parJour.reduce((a, b) => a + b, 0);
+  const engages = etat.taches.filter((t) => t.contrat && t.jour_prevu >= semaine[0] && t.jour_prevu <= jour);
+  const engagesTenus = engages.filter((t) => t.statut === 'fait').length;
 
-  return `${entete(dateLongue.charAt(0).toUpperCase() + dateLongue.slice(1), sousTitre, true)}
-    <div class="contrat">${slots}${((s) => `<div class="serie"><b>${s}</b>jour${s > 1 ? 's' : ''}<br>tenu${s > 1 ? 's' : ''}</div>`)(serieContrat(etat.taches, jour))}</div>
+  return `${entete(dateLongue.charAt(0).toUpperCase() + dateLongue.slice(1), sousTitre, anneau)}
+    <div class="contrat">${slots}</div>
+    ${blocReprises}
     <div class="deux-colonnes">
       <div>
         ${cartesActions ? `<div class="titre"><h2>À traiter</h2></div><section class="grille">${cartesActions}</section>` : ''}
@@ -369,7 +495,7 @@ function vueAujourdhui() {
           ${duJour.length ? `<ul class="taches">${duJour.map((t) => ligneTache(t, { contexte: true })).join('')}</ul>` : ''}
           ${formulaireTache(`data-jour="${jour}"`, 'Ajouter une tâche pour aujourd\'hui')}
         </section>
-        <div class="titre"><h2>Mes demandes en route</h2><small>${actives.length} en cours</small><a class="bouton second petit pousse" href="#demandes">Tout voir</a></div>
+        <div class="titre"><h2>Mes demandes</h2><small>${actives.length} en route</small><a class="bouton second petit pousse" href="#demandes">Tout voir</a></div>
         <section class="grille">${actives.slice(0, 6).map((d) => carteDemande(d)).join('') || '<p class="vide">Aucune demande. Importe tes tickets Jira pour commencer.</p>'}</section>
         <div class="titre"><h2>Projets</h2><a class="bouton second petit pousse" href="#projets">Tout voir</a></div>
         <section class="grille">${cartesProjets() || '<p class="vide">Aucun projet pour l\'instant.</p>'}</section>
@@ -383,7 +509,7 @@ function vueAujourdhui() {
           <a class="bouton" href="#tickets/regul">Voir la liste</a></section>` : ''}
         <section class="carte bloc"><h2>Cette semaine</h2>
           <div class="semaine">${parJour.map((v) => `<i class="${v ? '' : 'vide'}" style="height:${Math.max(8, Math.round((v / max) * 100))}%"></i>`).join('')}</div>
-          <small>${totalSemaine} tâche${totalSemaine > 1 ? 's' : ''} bouclée${totalSemaine > 1 ? 's' : ''} depuis lundi.</small></section>
+          <small>${totalSemaine} tâche${totalSemaine > 1 ? 's' : ''} bouclée${totalSemaine > 1 ? 's' : ''} depuis lundi.${engages.length ? ` Engagements tenus : ${engagesTenus} sur ${engages.length}.` : ''}</small></section>
       </aside>
     </div>`;
 }
@@ -458,9 +584,9 @@ function vueTableau() {
     const cartes = actives.filter((d) => d.etape === etape).sort((a, b) => String(b.derniereActivite || '').localeCompare(String(a.derniereActivite || '')));
     return `<section class="colonne t${i + 1}" data-etape="${n(etape)}">
       <header>${n(etape)}<span>${cartes.length}</span></header>
-      ${cartes.map((d) => `<article class="mini" draggable="true" data-sujet="${d.id}" data-aller="demande/${n(d.cle)}" tabindex="0">
+      ${cartes.map((d) => { const tampon = tamponDemande(d); return `<article class="mini ${tampon.attend ? 'attend' : ''}" draggable="true" data-sujet="${d.id}" data-aller="demande/${n(d.cle)}" tabindex="0">
         ${puceNumevo(d)}<p>${n(d.titre)}</p>
-        <div class="pied">${d.attente ? '<i class="point"></i>En attente' : ''}${d.origineEtape === 'main' ? '<span>placée à la main</span>' : ''}</div></article>`).join('')}
+        <div class="pied">${tampon.html}${((p) => (p ? etiquetteEcheance(p.echeance, p.retard) : ''))(prochaineAction(d.id))}${d.origineEtape === 'main' ? '<span>placée à la main</span>' : ''}</div></article>`; }).join('')}
     </section>`;
   }).join('');
   return `${entete('Tableau')}
@@ -479,7 +605,7 @@ function cartesProjets() {
       <span class="nature">${NATURES[pr.nature] || 'Projet'}${pr.sujet.code ? `<span class="cle">Jira ${n(pr.sujet.code)}</span>` : ''}</span>
       <h3>${n(pr.titre)}</h3>
       ${maitres.map((t) => ligneTicket(t)).join('')}
-      ${pr.demandes.length ? `<div class="cles">Demandes liées ${pr.demandes.map((d) => `<a class="cle" href="#demande/${n(d.cle)}">${n(d.cle)}</a>`).join('')}</div>` : ''}
+      ${pr.demandes.length ? `<div class="cles">Demandes liées ${pr.demandes.map((d) => puceNumevo(d, true)).join('')}</div>` : ''}
       ${taches.length ? `<div class="jauge"><i style="width:${Math.round((faites / taches.length) * 100)}%"></i></div>` : ''}
       <ul class="taches">${taches.sort((a, b) => (a.statut === 'fait') - (b.statut === 'fait')).map((t) => ligneTache(t)).join('')}</ul>
       ${formulaireTache(`data-sujet="${pr.id}"`)}
@@ -589,7 +715,7 @@ function listeTickets() {
     }
     return `<div class="rang" data-aller="ticket/${n(t.cle)}" tabindex="0">
       <span class="cles"><span class="cle">${n(t.cle)}</span>${lienJira(t.cle, 'Jira')}</span>
-      <span class="resume">${n(t.resume || '')}<small>${n([trouve, ...(t.themes || [])].filter(Boolean).join(', '))}${d && d.cle !== t.cle ? ` <a class="cle" href="#demande/${n(d.cle)}">${n(d.cle)}</a>` : ''}</small></span>
+      <span class="resume">${n(t.resume || '')}<small>${n([trouve, ...(t.themes || [])].filter(Boolean).join(', '))}${d && d.cle !== t.cle ? ` ${puceNumevo(d, true)}` : ''}</small></span>
       <span class="masque-mobile">${pastilleEtape(e.etape, e.attente)}</span>
       <time class="${retard ? 'retard' : ''} masque-mobile">${t.echeance ? `échéance ${dateCourte(t.echeance)}` : ''}</time>
       <time>${dateCourte(t.maj_jira)}</time></div>`;
@@ -687,6 +813,15 @@ function ouvrirPanneau(html) {
   p.innerHTML = html;
   p.hidden = false;
   $('#voile').hidden = false;
+  if (!dejaOuvert) {
+    p.classList.toggle('eclot', Boolean(etat.origine));
+    if (etat.origine) {
+      const cadre = p.getBoundingClientRect();
+      p.style.setProperty('--ox', `${Math.round(etat.origine.x - cadre.left)}px`);
+      p.style.setProperty('--oy', `${Math.round(etat.origine.y)}px`);
+    }
+    etat.origine = null;
+  }
   p.scrollTop = dejaOuvert && p.dataset.cle === location.hash ? defilement : 0;
   p.dataset.cle = location.hash;
 }
@@ -705,6 +840,7 @@ async function panneauDemande(cle) {
   const d = etat.parNumevo.get(cle);
   if (!d) { ouvrirPanneau(`<p class="doux">La demande ${n(cle)} n'est pas dans Atlas.</p><button class="bouton second" data-action="fermer">Fermer</button>`); return; }
   const cles = [d.numevo, ...d.amoa, ...d.techniques].filter(Boolean).map((t) => t.cle);
+  marquerVue(d);
   let notes = [];
   let descriptif = '';
   try {
@@ -817,6 +953,7 @@ function vueImport() {
   const requetes = Object.entries(libelles).filter(([cle]) => etat.reglages[cle]).map(([cle, libelle]) => `
     <div class="requete"><strong>${libelle}</strong><code>${n(etat.reglages[cle])}</code><button type="button" class="bouton second petit" data-action="copier-reglage" data-cle="${cle}">Copier</button></div>`).join('');
   return `${entete('Importer Jira')}
+    <div id="recap-import">${recapImport()}</div>
     <div class="pile">
       <div class="carte"><h2>Déposer un export</h2>
         <p class="doux">Export Jira au format CSV (tous les champs).</p>
@@ -827,6 +964,18 @@ function vueImport() {
       <div class="carte"><h2>Requêtes Jira</h2>${requetes}</div>
       <div class="carte"><h2>Derniers imports</h2><table class="historique" id="historique-imports"><tbody><tr><td class="doux">Chargement</td></tr></tbody></table></div>
     </div>`;
+}
+/** Ce que le dernier import a changé : demandes qui ont avancé, livrées, nouvelles. */
+function recapImport() {
+  const r = etat.recap;
+  if (!r) return '';
+  const avancees = r.avancees.map((cle) => etat.parNumevo.get(cle) || etat.demandes.find((d) => d.cle === cle)).filter(Boolean);
+  const nouvelles = r.nouvelles.map((cle) => etat.demandes.find((d) => d.cle === cle)).filter(Boolean);
+  const chiffre = (v, un, plusieurs) => `<div><b>${v}</b>${v > 1 ? plusieurs : un}</div>`;
+  const cartes = [...avancees.map((d) => carteDemande(d, [], r.avant[d.cle])), ...nouvelles.map((d) => carteDemande(d, [], -1))].join('');
+  return `<section class="recap">
+    <div class="chiffres">${chiffre(avancees.length, 'demande a avancé', 'demandes ont avancé')}${chiffre(r.livrees, 'demande livrée', 'demandes livrées')}${chiffre(nouvelles.length, 'nouvelle demande', 'nouvelles demandes')}${chiffre(r.notes, 'commentaire ajouté', 'commentaires ajoutés')}</div>
+    ${cartes ? `<div class="grille">${cartes}</div>` : ''}</section>`;
 }
 async function chargerHistorique() {
   try {
@@ -853,6 +1002,8 @@ async function importer(bouton) {
   zone.textContent = '';
   bouton.disabled = true;
   const toutGarder = $('#import-tout').checked;
+  const avant = Object.fromEntries(etat.demandes.map((d) => [d.cle, d.rang]));
+  let notesAjoutees = 0;
   try {
     for (const fichier of fichiers) {
       journal(`Lecture de ${fichier.name}…`);
@@ -871,6 +1022,7 @@ async function importer(bouton) {
       await envoyerParLots('atlas_tickets', tickets, { onConflict: 'cle', retour: 'cle' }, 100);
       await envoyerParLots('atlas_liens', lot.liens, { onConflict: 'source,cible,type', ignoreDuplicates: true, retour: 'source' });
       const notes = await envoyerParLots('atlas_notes', lot.notes, { onConflict: 'ticket_cle,empreinte', ignoreDuplicates: true, retour: 'id' });
+      notesAjoutees += notes;
       const pieces = await envoyerParLots('atlas_pieces_jointes', lot.piecesJointes, { onConflict: 'ticket_cle,url', ignoreDuplicates: true, retour: 'id' });
       await verifier(base.from('atlas_imports').insert({ fichier: fichier.name, tickets_crees: crees, tickets_maj: tickets.length - crees, notes_ajoutees: notes }), 'Enregistrement de l\'import');
       journal(`  ${crees} tickets créés, ${tickets.length - crees} mis à jour, ${notes} commentaires ajoutés, ${pieces} pièces jointes ajoutées.`);
@@ -879,7 +1031,17 @@ async function importer(bouton) {
     journal(`Demandes reconstruites : ${demandes}.`);
     journal('Import terminé.');
     await charger();
+    const avancees = etat.demandes.filter((d) => d.cle in avant && d.etape !== 'Abandonné' && d.rang > avant[d.cle]);
+    etat.recap = {
+      avant,
+      avancees: avancees.map((d) => d.cle),
+      livrees: avancees.filter((d) => d.etape === 'Livré').length,
+      nouvelles: etat.demandes.filter((d) => !(d.cle in avant)).map((d) => d.cle),
+      notes: notesAjoutees,
+    };
     afficherNav('import');
+    const zoneRecap = $('#recap-import');
+    if (zoneRecap) { zoneRecap.innerHTML = recapImport(); zoneRecap.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     await chargerHistorique();
   } catch (e) {
     journal(`Erreur : ${e.message}`);
@@ -897,6 +1059,7 @@ async function ajouterTache(formulaire) {
     titre,
     sujet_id: formulaire.dataset.sujet || null,
     jour_prevu: formulaire.dataset.jour || null,
+    echeance: (formulaire.elements.echeance && formulaire.elements.echeance.value) || null,
     contrat: formulaire.dataset.contrat === '1',
   };
   const creees = await verifier(base.from('atlas_taches').insert(ligne).select(), 'Ajout de la tâche');
@@ -935,15 +1098,32 @@ function dessinerFond() {
   const [nom, vue] = vueDeBase(etat.fond);
   if (nom === 'tickets/regul') etat.filtresTickets.portee = 'regul';
   else if (nom === 'tickets' && etat.filtresTickets.portee === 'regul') etat.filtresTickets.portee = 'miens';
-  afficherNav(nom);
   const actif = document.activeElement && document.activeElement.id === 'recherche';
+  afficherNav(nom);
   $('#vue').innerHTML = vue();
+  etat.vientDeCocher = null;
+  animerAnneau();
   const champ = $('#recherche');
   if (champ) {
     champ.value = etat.texteRecherche;
     if (actif) { champ.focus(); champ.setSelectionRange(champ.value.length, champ.value.length); }
   }
   if (nom === 'import') chargerHistorique();
+}
+
+/** L'anneau du contrat se remplit depuis sa valeur précédente, et se ferme avec un effet quand tout est tenu. */
+function animerAnneau() {
+  const anneau = $('.anneau');
+  if (!anneau) return;
+  const part = Number(anneau.dataset.p);
+  const avant = etat.anneau;
+  etat.anneau = part;
+  if (avant == null || avant === part) return;
+  anneau.style.setProperty('--p', avant);
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    anneau.style.setProperty('--p', part);
+    if (part === 1 && avant < 1) anneau.classList.add('boucle');
+  }));
 }
 
 function redessiner() {
@@ -981,7 +1161,13 @@ document.addEventListener('click', (evenement) => {
     const { id } = action.dataset;
     const tache = etat.taches.find((t) => t.id === id);
     const actions = {
-      'tache-cocher': () => tache && majTache(id, tache.statut === 'fait' ? { statut: 'a_faire', fait_le: null } : { statut: 'fait', fait_le: new Date().toISOString() }),
+      'tache-cocher': () => { if (!tache) return null; if (tache.statut !== 'fait') etat.vientDeCocher = id; return majTache(id, tache.statut === 'fait' ? { statut: 'a_faire', fait_le: null } : { statut: 'fait', fait_le: new Date().toISOString() }); },
+      'contrat-reprendre': () => {
+        if (!tache) return null;
+        if (etat.taches.filter((t) => t.contrat && t.jour_prevu === aujourdhui()).length >= 3) { bulle('Le contrat du jour est déjà complet.', true); return null; }
+        return majTache(id, { jour_prevu: aujourdhui() });
+      },
+      'contrat-laisser': () => tache && majTache(id, { contrat: false }),
       'tache-jour': () => tache && majTache(id, { jour_prevu: tache.jour_prevu === aujourdhui() ? null : aujourdhui() }),
       'tache-supprimer': async () => {
         await verifier(base.from('atlas_taches').delete().eq('id', id), 'Suppression de la tâche');
@@ -1010,11 +1196,12 @@ document.addEventListener('click', (evenement) => {
   }
   if (cible.closest('a, button, input, select, textarea, form, label')) return;
   const carte = cible.closest('[data-aller]');
-  if (carte) location.hash = `#${carte.dataset.aller}`;
+  if (carte) { etat.origine = { x: evenement.clientX, y: evenement.clientY }; location.hash = `#${carte.dataset.aller}`; }
 });
 // Les boutons du fil d'actualité portent data-aller sans data-action
 document.addEventListener('click', (evenement) => {
   const bouton = evenement.target.closest('button[data-aller]');
+  if (bouton) etat.origine = { x: evenement.clientX, y: evenement.clientY };
   if (bouton) location.hash = `#${bouton.dataset.aller}`;
 });
 
@@ -1070,6 +1257,8 @@ document.addEventListener('change', (evenement) => {
     else etat.filtresTickets[el.dataset.filtre] = el.value;
     if (el.dataset.filtre === 'portee') { location.hash = el.value === 'regul' ? '#tickets/regul' : '#tickets'; if (location.hash === etat.fond) dessinerFond(); return; }
     rafraichirListeTickets();
+  } else if (el.dataset.echeance) {
+    tenter(() => majTache(el.dataset.echeance, { echeance: el.value || null }));
   } else if (el.dataset.action === 'demandes-finies') {
     etat.demandesFinies = el.checked;
     dessinerFond();

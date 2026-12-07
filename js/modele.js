@@ -135,25 +135,6 @@ export function demandeDansGroupe(demande, filtre) {
   return (demande.groupes[filtre.famille] || []).includes(filtre.nom);
 }
 
-/** Nombre de jours consécutifs où le contrat du jour a été tenu (les jours sans contrat ne comptent pas). */
-export function serieContrat(taches, aujourdhui) {
-  const parJour = new Map();
-  for (const t of taches) {
-    if (!t.contrat || !t.jour_prevu || t.jour_prevu > aujourdhui) continue;
-    if (!parJour.has(t.jour_prevu)) parJour.set(t.jour_prevu, []);
-    parJour.get(t.jour_prevu).push(t.statut === 'fait');
-  }
-  const jours = [...parJour.keys()].sort().reverse();
-  let serie = 0;
-  for (const jour of jours) {
-    const tenu = parJour.get(jour).every(Boolean);
-    if (tenu) serie++;
-    else if (jour === aujourdhui) continue; // la journée en cours n'est pas encore jouée
-    else break;
-  }
-  return serie;
-}
-
 export function initiales(identifiant) {
   if (!identifiant) return '?';
   const propre = identifiant.replace(/-ext$/, '');
