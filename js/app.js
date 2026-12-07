@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=7';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=7';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=7';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=7';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=8';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=8';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=8';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=8';
 
-const VERSION = '7';
+const VERSION = '8';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -371,7 +371,7 @@ function carteDemande(d, filtres = [], depuis = null) {
   return `<article class="carte sujet dossard cliquable ${tampon.attend ? 'attend' : ''} ${nouvelle ? 'nouveau' : ''}" style="--cf:${c1};--cf2:${c2}" data-aller="demande/${n(d.cle)}" tabindex="0">
     ${nouvelle ? '<i class="neuf" title="A bougé depuis ta dernière visite"></i>' : ''}
     <div class="talon">
-      <div class="no"><small>${n(prefixe)}</small><b>${n(numero)}</b></div>
+      <div class="no ${numero.length > 3 ? 'long' : ''}"><small>${n(prefixe)}</small><b>${n(numero)}</b></div>
       <div class="droite"><b class="teinte t${d.rang + 1}">${n(d.etape)}</b>${tampon.html}<span class="filiales">${filiales}</span></div>
     </div>
     <div class="corps">
@@ -490,11 +490,8 @@ function vueAujourdhui() {
     <div class="deux-colonnes">
       <div>
         ${cartesActions ? `<div class="titre"><h2>À traiter</h2></div><section class="grille">${cartesActions}</section>` : ''}
-        <div class="titre"><h2>À faire aujourd'hui</h2></div>
-        <section class="carte">
-          ${duJour.length ? `<ul class="taches">${duJour.map((t) => ligneTache(t, { contexte: true })).join('')}</ul>` : ''}
-          ${formulaireTache(`data-jour="${jour}"`, 'Ajouter une tâche pour aujourd\'hui')}
-        </section>
+        ${duJour.length ? `<div class="titre"><h2>À faire aujourd'hui</h2></div>
+        <section class="carte"><ul class="taches">${duJour.map((t) => ligneTache(t, { contexte: true })).join('')}</ul></section>` : ''}
         <div class="titre"><h2>Mes demandes</h2><small>${actives.length} en route</small><a class="bouton second petit pousse" href="#demandes">Tout voir</a></div>
         <section class="grille">${actives.slice(0, 6).map((d) => carteDemande(d)).join('') || '<p class="vide">Aucune demande. Importe tes tickets Jira pour commencer.</p>'}</section>
         <div class="titre"><h2>Projets</h2><a class="bouton second petit pousse" href="#projets">Tout voir</a></div>
@@ -826,9 +823,20 @@ function ouvrirPanneau(html) {
   p.dataset.cle = location.hash;
 }
 
+/** Résumé rédigé par Claude : le sujet, où on en est, ce qui vient ou qui est attendu. */
+function blocResume(sujet) {
+  const lignes = String(sujet.a_venir || '').split('\n').map((l) => l.replace(/^[-•]\s*/, '').trim()).filter(Boolean);
+  if (!sujet.synthese && !sujet.avancement && !lignes.length) return '<div class="section carte resume-ia"><div><h3>Résumé</h3><p class="doux">Pas encore rédigé.</p></div></div>';
+  return `<div class="section carte resume-ia">
+    ${sujet.synthese ? `<div><h3>Le sujet</h3><p>${n(sujet.synthese)}</p></div>` : ''}
+    ${sujet.avancement ? `<div><h3>Où on en est</h3><p>${n(sujet.avancement)}</p></div>` : ''}
+    ${lignes.length ? `<div><h3>À venir ou en attente</h3><ul>${lignes.map((l) => `<li>${n(l)}</li>`).join('')}</ul></div>` : ''}
+    ${sujet.synthese_maj ? `<small class="doux">Résumé rédigé par Claude le ${dateCourte(sujet.synthese_maj)}</small>` : ''}</div>`;
+}
+
 function blocNotes(notes, cibleNote) {
-  const liste = notes.map((x) => `<div class="note ${n(x.provenance)}">
-      <div class="note-tete">${avatar(x.auteur)}<b>${n(x.auteur || 'Inconnu')}</b>${dateHeure(x.date_note)}${x.ticket_cle ? `<a class="cle" href="#ticket/${n(x.ticket_cle)}">${n(x.ticket_cle)}</a>` : ''}${x.provenance !== 'jira' ? `<span>(${n(x.provenance)})</span>` : ''}</div>
+  const liste = notes.map((x) => `<div class="note ${n(x.provenance)} ${x.auteur && x.auteur === moi() ? 'de-moi' : ''}">
+      <div class="note-tete">${avatar(x.auteur)}<b>${n(x.auteur || 'Inconnu')}</b>${x.auteur && x.auteur === moi() ? '<span class="toi">Toi</span>' : ''}${dateHeure(x.date_note)}${x.ticket_cle ? `<a class="cle" href="#ticket/${n(x.ticket_cle)}">${n(x.ticket_cle)}</a>` : ''}${x.provenance !== 'jira' ? `<span>(${n(x.provenance)})</span>` : ''}</div>
       <div class="texte-jira">${rendreTexteJira(x.texte)}</div></div>`).join('');
   return `<form id="form-note" data-form="note" ${cibleNote}>
       <textarea name="texte" placeholder="Ajouter une note datée (appel, décision, avancement)" aria-label="Nouvelle note" required></textarea>
@@ -870,6 +878,8 @@ async function panneauDemande(cle) {
     <div class="panneau-tete"><div class="gros"><div>${puceNumevo(d)}${lienJira(d.cle, 'Ouvrir dans Jira')}</div><h2>${n(d.titre)}</h2></div>
       <button class="bouton second" data-action="fermer">Fermer</button></div>
 
+    <div class="fiche"><div>
+    ${blocResume(d.sujet)}
     <div class="section carte">
       ${route(d)}
       <div class="etape" style="margin-top:8px"><b class="teinte t${d.rang + 1}">${n(d.etape)}</b>
@@ -894,10 +904,11 @@ async function panneauDemande(cle) {
     <div class="section"><h3>Tâches</h3><div class="carte">
       <ul class="taches">${taches.map((t) => ligneTache(t)).join('')}</ul>${formulaireTache(`data-sujet="${d.id}"`)}</div></div>
 
+    <div class="section"><details><summary>Descriptif de la demande</summary><div class="texte-jira carte" style="margin-top:8px">${rendreTexteJira(descriptif || 'Aucun descriptif.')}</div></details></div>
+    </div><div>
     <div class="section"><h3>Fil de la demande <small>${notes.length} notes</small></h3>
       ${blocNotes(notes, `data-sujet="${d.id}" data-ticket="${n(d.cle)}"`)}</div>
-
-    <div class="section"><details><summary>Descriptif de la demande</summary><div class="texte-jira carte" style="margin-top:8px">${rendreTexteJira(descriptif || 'Aucun descriptif.')}</div></details></div>`);
+    </div></div>`);
 }
 
 // ---------- Panneau : ticket ----------
