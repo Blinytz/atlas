@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=22';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=22';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=22';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=22';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=23';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=23';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=23';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=23';
 
-const VERSION = '22';
+const VERSION = '23';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
