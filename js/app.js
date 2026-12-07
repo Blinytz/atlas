@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=14';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=14';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=14';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=14';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=15';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=15';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=15';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=15';
 
-const VERSION = '14';
+const VERSION = '15';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -18,7 +18,7 @@ const etat = {
   annuler: null, noteASupprimer: null, noteEnEdition: null, vues: {}, vuesDepuis: 0, anneau: null, vientDeCocher: null, origine: null, recap: null,
 };
 
-const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj';
+const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj,attendu';
 const NATURES = { projet: 'Projet', immersion: 'Immersion' };
 const FAMILLES = { filiale: 'Filiale', outil: 'Outil', etiquette: 'Étiquette' };
 
@@ -116,6 +116,31 @@ function marquerVue(d) {
   try { localStorage.setItem('atlas-vues', JSON.stringify(etat.vues)); } catch (e) { /* stockage indisponible : la pastille reviendra à la prochaine visite */ }
   document.querySelectorAll(`[data-aller="demande/${CSS.escape(d.cle)}"]`).forEach((carte) => { carte.classList.remove('nouveau'); const p = carte.querySelector('.neuf'); if (p) p.remove(); });
 }
+/** Les personnes citées dans un champ libre : "Etienne, Hana" ou "Etienne et Hana". */
+function personnes(texte) {
+  return String(texte || '').split(/\s*,\s*|\s+et\s+/).map((x) => x.trim()).filter(Boolean);
+}
+/** Nombre de jours ouvrés écoulés depuis une date (samedis et dimanches non comptés). */
+function joursOuvres(depuis) {
+  if (!depuis) return 0;
+  const fin = new Date(`${aujourdhui()}T00:00:00`);
+  const jour = new Date(`${jourLocal(depuis)}T00:00:00`);
+  let compte = 0;
+  while (jour < fin) {
+    jour.setDate(jour.getDate() + 1);
+    if (jour.getDay() !== 0 && jour.getDay() !== 6) compte++;
+  }
+  return compte;
+}
+const seuilRelance = () => Math.max(1, Number(etat.reglages.relance_jours) || 5);
+/** L'attente en cours sur une demande : chez qui est la main, depuis combien de jours ouvrés, et s'il est temps de relancer. */
+function attenteDemande(d) {
+  const main = mainDemande(d);
+  if (!main || main.qui === moi() || d.finie || estGelee(d)) return null;
+  const jours = joursOuvres(main.depuis);
+  return { ...main, jours, due: jours >= seuilRelance() };
+}
+
 /** Qui a la main sur une demande : la plus récente indication portée par le NUMEVO ou ses AMOA. */
 function mainDemande(d) {
   const porteurs = [d.numevo, ...d.amoa].filter((t) => t && t.main_chez);
@@ -269,7 +294,7 @@ function afficherNav(actif) {
   $('#nav').innerHTML = `
     <a class="logo" href="#aujourdhui"><svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><circle cx="14" cy="14" r="12.5" stroke="currentColor" stroke-width="2"/><path d="M18.8 9.2 15.6 15.6 9.2 18.8 12.4 12.4z" fill="#f4c64f" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Atlas</a>
     <div class="onglets">
-      ${onglet('aujourdhui', 'Aujourd\'hui')}${onglet('demandes', 'Demandes')}${onglet('tableau', 'Tableau')}${onglet('projets', 'Projets')}${onglet('hors', 'Hors tickets')}${onglet('tickets', 'Tickets')}
+      ${onglet('aujourdhui', 'Aujourd\'hui')}${onglet('demandes', 'Demandes')}${onglet('tableau', 'Tableau')}${onglet('projets', 'Projets')}${onglet('interlocuteurs', 'Interlocuteurs')}${onglet('hors', 'Hors tickets')}${onglet('tickets', 'Tickets')}
     </div>
     <label class="recherche">${icone('loupe')}<input type="search" id="recherche" placeholder="Chercher un ticket, une note" aria-label="Recherche" autocomplete="off"><kbd>Ctrl K</kbd></label>
     <div class="outils-nav">
@@ -381,7 +406,10 @@ function tamponDemande(d) {
   if (!d.finie && estGelee(d)) return { html: '<span class="tampon gele">Dépriorisé</span>', attend: true, gelee: true, main };
   if (d.etape === 'Livré') return { html: '<span class="tampon livre">Livré</span>', attend: false, main };
   if (d.etape === 'Abandonné') return { html: '<span class="tampon abandon">Abandonné</span>', attend: true, main };
-  if (ailleurs) return { html: `<span class="tampon" title="La main est chez ${n(main.qui)}">Attend ${n(main.qui)}</span>`, attend: true, main };
+  if (ailleurs) {
+    const attente = attenteDemande(d);
+    return { html: `<span class="tampon" title="La main est chez ${n(main.qui)}">Attend ${n(main.qui)}</span>${attente && attente.due ? '<span class="tampon relance">À relancer</span>' : ''}`, attend: true, due: Boolean(attente && attente.due), main };
+  }
   if (d.attente) return { html: '<span class="tampon">En attente</span>', attend: true, main };
   return { html: '', attend: false, main };
 }
@@ -400,7 +428,7 @@ function carteDemande(d, filtres = [], depuis = null) {
   if (tampon.main && !d.finie) {
     main = tampon.main.qui === moi()
       ? '<div class="marque a-moi">La main est à toi</div>'
-      : `<div class="marque">${avatar(tampon.main.qui)}La main est chez ${n(tampon.main.qui)}${tampon.main.depuis ? ` depuis ${n(ilYA(tampon.main.depuis))}` : ''}</div>`;
+      : `<div class="marque ${tampon.due ? 'due' : ''}">${avatar(tampon.main.qui)}La main est chez ${n(tampon.main.qui)}${tampon.main.depuis ? `, ${joursOuvres(tampon.main.depuis)} j ouvrés` : ''}</div>`;
   }
   return `<article class="carte sujet dossard cliquable ${tampon.attend ? 'attend' : ''} ${tampon.gelee ? 'gelee' : ''} ${nouvelle ? 'nouveau' : ''}" style="--cf:${c1};--cf2:${c2}" data-aller="demande/${n(d.cle)}" tabindex="0">
     ${nouvelle ? '<i class="neuf" title="A bougé depuis ta dernière visite"></i>' : ''}
@@ -498,7 +526,16 @@ function vueAujourdhui() {
       <button class="bouton second petit" data-action="contrat-laisser" data-id="${t.id}">Laisser</button></span>`).join('')}</div>` : '';
 
   const actions = etat.tickets.filter((t) => t.action_type && ticketOuvert(t, etat.etats));
-  const cartesActions = actions.filter((t) => typeAction(t.action_type).code !== 'attendre').map((t) => carteAction(t)).join('');
+  const aFaire = (t) => {
+    if (typeAction(t.action_type).code === 'attendre') return false;
+    const d = etat.demandeDuTicket.get(t.cle);
+    if (!d) return true;
+    const main = mainDemande(d);
+    if (!main || main.qui === moi()) return true;
+    const attente = attenteDemande(d);
+    return Boolean(attente && attente.due);
+  };
+  const cartesActions = actions.filter(aFaire).map((t) => carteAction(t)).join('');
 
   const dejaVues = new Set();
   const fil = etat.recents.filter((r) => {
@@ -653,6 +690,54 @@ function vueTableau() {
   return `${entete('Tableau', '', bascule)}
     ${legendeFiliales()}
     <div class="tableau" style="margin-top:12px;grid-template-columns:repeat(${Math.max(nombre, 1)}, minmax(${mode === 'etape' ? 168 : 200}px, 1fr))">${colonnes}</div>`;
+}
+
+// ---------- Vue Interlocuteurs ----------
+
+/** Pour chaque personne dont j'attends quelque chose : les demandes concernées, de la plus ancienne attente à la plus récente. */
+function interlocuteurs() {
+  const parNom = new Map();
+  for (const d of etat.demandes) {
+    const attente = attenteDemande(d);
+    if (!attente) continue;
+    const porteur = [d.numevo, ...d.amoa].find((t) => t && t.main_chez) || d.numevo;
+    const relais = porteur && typeAction(porteur.action_type).code === 'relancer' ? personnes(porteur.action_destinataire) : [];
+    // Si la relance passe par quelqu'un d'autre que celui qui a la main (un prestataire, par exemple), le sujet figure chez le relais
+    const noms = relais.length ? relais : personnes(attente.qui);
+    for (const nom of noms) {
+      if (!parNom.has(nom)) parNom.set(nom, []);
+      parNom.get(nom).push({ d, attente, porteur, direct: personnes(attente.qui).includes(nom) });
+    }
+  }
+  return [...parNom.entries()].map(([nom, sujets]) => ({ nom, sujets: sujets.sort((a, b) => b.attente.jours - a.attente.jours), due: sujets.some((x) => x.attente.due) }))
+    .sort((a, b) => b.due - a.due || b.sujets.length - a.sujets.length || a.nom.localeCompare(b.nom, 'fr'));
+}
+/** Message de relance groupé : pour chaque sujet, le numéro, le contexte, ce qui est attendu et le lien Jira. */
+function messageRelance(nom, sujets) {
+  const adresse = etat.reglages.jira_adresse || '';
+  const blocs = sujets.map(({ d, attente, porteur, direct }) => [
+    `${d.cle}, ${d.titre}`,
+    d.sujet.contexte_court ? `Contexte : ${d.sujet.contexte_court}` : '',
+    `En attente : ${(porteur && (porteur.attendu || porteur.action_objet)) || 'un retour de ta part'}${direct ? '' : ` (côté ${attente.qui})`}`,
+    adresse ? `${adresse}${d.cle}` : '',
+  ].filter(Boolean).join('\n'));
+  const intro = sujets.length > 1 ? `Je fais le point sur les ${sujets.length} sujets où j'attends un retour de ta part :` : 'Je reviens vers toi sur ce sujet :';
+  return `Bonjour ${nom.replace(/\s*\(.*\)$/, '')},\n\n${intro}\n\n${blocs.join('\n\n')}\n\nMerci d'avance.`;
+}
+function vueInterlocuteurs() {
+  const liste = interlocuteurs();
+  const seuil = seuilRelance();
+  const reglage = `<label class="reglage">Relancer après <input type="number" min="1" max="60" value="${seuil}" data-reglage="relance_jours" aria-label="Délai de relance en jours ouvrés"> jours ouvrés</label>`;
+  const cartes = liste.map(({ nom, sujets, due }) => `<article class="carte interlocuteur ${due ? 'due' : ''}">
+      <div class="tete">${avatar(nom)}<h3>${n(nom)}</h3><span>${sujets.length} sujet${sujets.length > 1 ? 's' : ''}</span>${due ? '<span class="tampon relance">À relancer</span>' : ''}</div>
+      <div class="sujets">${sujets.map(({ d, attente, porteur, direct }) => `<div class="attente ${attente.due ? 'due' : ''}" data-aller="demande/${n(d.cle)}" tabindex="0">
+        ${puceNumevo(d)}<span class="quoi"><b>${n(d.titre)}</b><small>${n((porteur && (porteur.attendu || porteur.action_objet)) || '')}${direct ? '' : ` (côté ${n(attente.qui)})`}</small></span>
+        <time class="${attente.due ? 'retard' : ''}">${attente.jours} j ouvrés</time>${lienJira(d.cle)}</div>`).join('')}</div>
+      <details><summary>Message de relance</summary><div class="message">${n(messageRelance(nom, sujets))}</div></details>
+      <div><button class="bouton" data-action="copier-relance" data-nom="${n(nom)}">Copier la relance</button></div>
+    </article>`).join('');
+  return `${entete('Interlocuteurs', '', reglage)}
+    <section class="pile-large">${cartes || '<p class="vide">Tu n\'attends personne en ce moment.</p>'}</section>`;
 }
 
 // ---------- Vues Projets et Hors tickets ----------
@@ -1204,6 +1289,7 @@ function vueDeBase(hash) {
   if (hash.startsWith('#demandes')) return ['demandes', vueDemandes];
   if (hash.startsWith('#tableau')) return ['tableau', vueTableau];
   if (hash.startsWith('#projets')) return ['projets', vueProjets];
+  if (hash.startsWith('#interlocuteurs')) return ['interlocuteurs', vueInterlocuteurs];
   if (hash.startsWith('#hors')) return ['hors', vueHors];
   if (hash.startsWith('#tickets/regul')) return ['tickets/regul', vueTickets];
   if (hash.startsWith('#tickets')) return ['tickets', vueTickets];
@@ -1333,6 +1419,12 @@ document.addEventListener('click', (evenement) => {
       'tickets-effacer': () => { etat.filtresTickets = { portee: 'tous', projet: '', theme: '', ouverts: false }; etat.recherche = null; etat.texteRecherche = ''; etat.infoRecherche = ''; if (location.hash !== '#tickets') location.hash = '#tickets'; else dessinerFond(); },
       'importer': () => importer(action),
       'copier-reglage': async () => { await navigator.clipboard.writeText(etat.reglages[action.dataset.cle]); bulle('Requête copiée'); },
+      'copier-relance': async () => {
+        const fiche = interlocuteurs().find((x) => x.nom === action.dataset.nom);
+        if (!fiche) return;
+        await navigator.clipboard.writeText(messageRelance(fiche.nom, fiche.sujets));
+        bulle('Relance copiée');
+      },
       'copier-message': async () => { await navigator.clipboard.writeText((etat.parCle.get(action.dataset.cle) || {}).action_message || ''); bulle('Message copié'); },
     };
     if (actions[action.dataset.action]) { evenement.stopPropagation(); tenter(actions[action.dataset.action]); return; }
@@ -1407,6 +1499,13 @@ document.addEventListener('change', (evenement) => {
     else etat.filtresTickets[el.dataset.filtre] = el.value;
     if (el.dataset.filtre === 'portee') { location.hash = el.value === 'regul' ? '#tickets/regul' : '#tickets'; if (location.hash === etat.fond) dessinerFond(); return; }
     rafraichirListeTickets();
+  } else if (el.dataset.reglage) {
+    const valeur = String(Math.max(1, Math.min(60, Number(el.value) || 5)));
+    tenter(async () => {
+      await verifier(base.from('atlas_reglages').upsert([{ cle: el.dataset.reglage, valeur }], { onConflict: 'cle' }), 'Enregistrement du réglage');
+      etat.reglages[el.dataset.reglage] = valeur;
+      dessinerFond();
+    });
   } else if (el.dataset.echeance) {
     tenter(() => majTache(el.dataset.echeance, { echeance: el.value || null }));
   } else if (el.dataset.action === 'demandes-finies') {

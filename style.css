@@ -413,3 +413,26 @@ label.case { display: flex; align-items: center; gap: 6px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Interlocuteurs */
+.pile-large { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 16px; margin-top: 16px; align-items: start; }
+.interlocuteur { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.interlocuteur.due { box-shadow: inset 0 0 0 2px var(--retard); }
+.interlocuteur .tete { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.interlocuteur .tete h3 { font-size: 19px; font-weight: 700; }
+.interlocuteur .tete span { color: var(--encre-douce); font-size: 13.5px; }
+.interlocuteur .avatar { width: 34px; height: 34px; font-size: 13px; background: var(--e5); }
+.sujets { display: grid; gap: 6px; }
+.attente { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 14px; background: var(--creux); cursor: pointer; transition: transform .12s; }
+.attente:hover { transform: translateX(3px); }
+.attente .quoi { min-width: 0; display: grid; }
+.attente .quoi b { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.attente .quoi small { color: var(--encre-douce); font-size: 13px; }
+.attente time { font-size: 12.5px; white-space: nowrap; color: var(--encre-douce); }
+.attente time.retard { color: #fff; }
+.interlocuteur .message { white-space: pre-wrap; background: var(--creux); border-radius: 12px; padding: 12px 14px; font-size: 14px; line-height: 1.5; margin-top: 8px; overflow-wrap: anywhere; }
+.tampon.relance { color: var(--retard); }
+.marque.due { background: var(--retard-fond); color: var(--retard); }
+.reglage { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--encre-douce); }
+.reglage input { width: 4.2rem; padding: 4px 8px; text-align: center; }
+@media (max-width: 600px) { .attente { grid-template-columns: minmax(0, 1fr) auto; } .attente .numevo { justify-self: start; } .attente .jira { display: none; } }
