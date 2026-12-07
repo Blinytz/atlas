@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=21';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=21';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=21';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=21';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=22';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=22';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=22';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=22';
 
-const VERSION = '21';
+const VERSION = '22';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -630,7 +630,7 @@ function passeFiltres(d, filtres) {
 function vueDemandes() {
   const filtres = filtresDemandes();
   const visibles = etat.demandes.filter((d) => etat.demandesFinies || !d.finie);
-  const liste = visibles.filter((d) => passeFiltres(d, filtres)).sort((a, b) => estGelee(a) - estGelee(b) || a.rang - b.rang || String(b.derniereActivite || '').localeCompare(String(a.derniereActivite || '')));
+  const liste = visibles.filter((d) => passeFiltres(d, filtres)).sort((a, b) => Number(String(b.cle).split('-')[1] || 0) - Number(String(a.cle).split('-')[1] || 0));
   const tous = inventaireGroupes(visibles);
   const restants = inventaireGroupes(liste);
   const estActif = (famille, nom) => filtres.some((f) => f.famille === famille && f.nom === nom);
