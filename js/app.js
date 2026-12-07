@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=12';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=12';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=12';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=12';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=13';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=13';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=13';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=13';
 
-const VERSION = '12';
+const VERSION = '13';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -77,7 +77,7 @@ async function toutLire(table, colonnes, ordre) {
 const moi = () => etat.reglages.jira_identifiant;
 
 // Types d'action : une liste fermée, chacun avec son pictogramme et sa couleur (définie dans la feuille de style)
-const ACTIONS = { 'Répondre': 'repondre', 'Relancer': 'relancer', 'Tester': 'tester', 'Rédiger': 'rediger', 'Décider': 'decider', 'Mettre à jour Jira': 'majjira', 'Attendre': 'attendre' };
+const ACTIONS = { 'Répondre': 'repondre', 'Relancer': 'relancer', 'Tester': 'tester', 'Rédiger': 'rediger', 'Décider': 'decider', 'Organiser': 'organiser', 'Mettre à jour Jira': 'majjira', 'Attendre': 'attendre' };
 const SYNONYMES_ACTION = { Trancher: 'Décider', Valider: 'Décider', Recetter: 'Tester', 'Écrire': 'Rédiger' };
 function typeAction(nom) {
   const type = SYNONYMES_ACTION[nom] || nom;
@@ -153,6 +153,7 @@ const ICONES = {
   decider: '<path d="M10 17V9M10 9 5.5 4.5M10 9l4.5-4.5M3 4.5h3.5v3.5M17 4.5h-3.5v3.5" stroke-linecap="round" stroke-linejoin="round"/>',
   majjira: '<path d="M16 10a6 6 0 1 1-2-4.5M16.5 3v3.5H13" stroke-linecap="round" stroke-linejoin="round"/>',
   attendre: '<path d="M6 3h8M6 17h8M6.5 3c0 4 7 4 7 7s-7 3-7 7M13.5 3c0 4-7 4-7 7s7 3 7 7" stroke-linecap="round"/>',
+  organiser: '<rect x="3" y="4.5" width="14" height="12.5" rx="2"/><path d="M3 8.5h14M7 2.5v4M13 2.5v4" stroke-linecap="round"/>',
   autre: '<circle cx="10" cy="10" r="7.5"/><path d="M10 6v4.5M10 13.5v.5" stroke-linecap="round"/>',
   loupe: '<circle cx="9" cy="9" r="5.5"/><path d="m13.5 13.5 4 4" stroke-linecap="round"/>',
 };
@@ -438,6 +439,20 @@ function formulaireTache(attributs, libelle = 'Ajouter une tâche') {
 
 // ---------- Vue Aujourd'hui ----------
 
+/** Ce qu'il y a à faire sur un ticket : type d'action, objet, destinataire, message prêt à copier. */
+function carteAction(t, dansFiche = false) {
+  const d = etat.demandeDuTicket.get(t.cle);
+  const type = typeAction(t.action_type);
+  return `<article class="carte action a-${type.code}">
+    <div class="type">${icone(type.code)}<b>${n(type.nom)}</b><span>${t.action_maj ? `rédigé ${n(ilYA(t.action_maj))}` : ''}</span></div>
+    <h3>${n(t.action_objet || '')}</h3>
+    ${t.action_destinataire ? `<div class="pour">${avatar(t.action_destinataire)}Pour ${n(t.action_destinataire)}</div>` : ''}
+    ${dansFiche && t.action_message ? `<div class="message">${n(t.action_message)}</div>` : ''}
+    ${dansFiche ? '' : `<div class="cles">${d ? puceNumevo(d, true) : `<a class="cle" href="#ticket/${n(t.cle)}">${n(t.cle)}</a>`}${d && d.cle !== t.cle ? `<a class="cle" href="#ticket/${n(t.cle)}">${n(t.cle)}</a>` : ''}${lienJira(t.cle)}</div>`}
+    ${t.action_message ? `<div><button class="bouton" data-action="copier-message" data-cle="${n(t.cle)}">Copier le message</button>${dansFiche ? ` ${lienJira(t.cle, 'Ouvrir dans Jira')}` : ''}</div>` : ''}
+  </article>`;
+}
+
 function vueAujourdhui() {
   const jour = aujourdhui();
   const contrat = etat.taches.filter((t) => t.contrat && t.jour_prevu === jour).slice(0, 3);
@@ -474,17 +489,7 @@ function vueAujourdhui() {
       <button class="bouton second petit" data-action="contrat-laisser" data-id="${t.id}">Laisser</button></span>`).join('')}</div>` : '';
 
   const actions = etat.tickets.filter((t) => t.action_type && ticketOuvert(t, etat.etats));
-  const cartesActions = actions.map((t) => {
-    const d = etat.demandeDuTicket.get(t.cle);
-    const type = typeAction(t.action_type);
-    return `<article class="carte action a-${type.code}">
-      <div class="type">${icone(type.code)}<b>${n(type.nom)}</b><span>${t.action_maj ? `rédigé ${n(ilYA(t.action_maj))}` : ''}</span></div>
-      <h3>${n(t.action_objet || '')}</h3>
-      ${t.action_destinataire ? `<div class="pour">${avatar(t.action_destinataire)}Pour ${n(t.action_destinataire)}</div>` : ''}
-      <div class="cles">${d ? puceNumevo(d, true) : `<a class="cle" href="#ticket/${n(t.cle)}">${n(t.cle)}</a>`}${d && d.cle !== t.cle ? `<a class="cle" href="#ticket/${n(t.cle)}">${n(t.cle)}</a>` : ''}${lienJira(t.cle)}</div>
-      ${t.action_message ? `<div><button class="bouton" data-action="copier-message" data-cle="${n(t.cle)}">Copier le message</button></div>` : ''}
-    </article>`;
-  }).join('');
+  const cartesActions = actions.filter((t) => typeAction(t.action_type).code !== 'attendre').map((t) => carteAction(t)).join('');
 
   const dejaVues = new Set();
   const fil = etat.recents.filter((r) => {
@@ -908,7 +913,7 @@ function blocNotes(notes, cibleNote) {
   const listeJira = jira.map((x) => `<div class="note jira ${x.auteur && x.auteur === moi() ? 'de-moi' : ''}">
       <div class="note-tete">${avatar(x.auteur)}<b>${n(x.auteur || 'Inconnu')}</b>${x.auteur && x.auteur === moi() ? '<span class="toi">Toi</span>' : ''}${dateHeure(x.date_note)}${x.ticket_cle ? `<a class="cle" href="#ticket/${n(x.ticket_cle)}">${n(x.ticket_cle)}</a>` : ''}</div>
       <div class="texte-jira">${rendreTexteJira(x.texte)}</div></div>`).join('');
-  return `<div class="section mes-notes"><h3>Mes notes <small>${miennes.length}, visibles dans Atlas seulement</small></h3>
+  return `<div class="section mes-notes"><h3>Mes notes <small>${miennes.length}</small></h3>
       <form id="form-note" data-form="note" ${cibleNote}>
         <textarea name="texte" placeholder="Ajouter une note datée (appel, décision, avancement)" aria-label="Nouvelle note" required></textarea>
         <button type="submit" class="bouton">Ajouter la note</button></form>
@@ -954,6 +959,7 @@ async function panneauDemande(cle) {
 
     <div class="fiche"><div>
     ${blocResume(d.sujet, d.derniereActivite)}
+    ${[d.numevo, ...d.amoa].filter((t) => t && t.action_type).map((t) => `<div class="section">${carteAction(t, true)}</div>`).join('')}
     <div class="section carte">
       ${route(d)}
       <div class="etape" style="margin-top:8px"><b class="teinte t${d.rang + 1}">${n(d.etape)}</b>

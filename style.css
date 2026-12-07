@@ -18,7 +18,7 @@
   /* Couleurs des filiales : elles portent le numéro de la demande */
   --f-sider: #2360c9; --f-mps: #0d8577; --f-bricodeal: #c2560f; --f-qerys: #8a3fb5; --f-plusieurs: #1b1640; --f-aucune: #7c8b98;
   /* Couleurs des types d'action */
-  --a-repondre: #d6336c; --a-relancer: #b57b00; --a-tester: #3c9a2f; --a-rediger: #4f46c8; --a-decider: #1b1640; --a-majjira: #5b6b7a; --a-attendre: #8b90a0; --a-autre: #625d80;
+  --a-repondre: #d6336c; --a-relancer: #b57b00; --a-tester: #3c9a2f; --a-rediger: #4f46c8; --a-decider: #1b1640; --a-majjira: #5b6b7a; --a-attendre: #8b90a0; --a-organiser: #0a8fa3; --a-autre: #625d80;
   --ombre: 0 1px 0 rgb(27 22 64 / .05);
   --ombre-haute: 0 2px 0 rgb(27 22 64 / .05), 0 20px 36px -20px rgb(27 22 64 / .45);
   color-scheme: light;
@@ -27,7 +27,7 @@
   --mer: #141230; --terre: #221e4c; --encre: #f3f1ff; --encre-douce: #aaa4d6; --trait: #38326c; --creux: #1b1840;
   --attente: #b79cf5; --attente-fond: #2f2760; --retard: #f08ab1; --retard-fond: #45203a; --livre: #7fd08a; --gel: #8cc3ea;
   --f-sider: #7ea6f0; --f-mps: #4cc3b4; --f-bricodeal: #f09a5c; --f-qerys: #c594e6; --f-plusieurs: #cfc9f5; --f-aucune: #96a3b0;
-  --a-repondre: #f283aa; --a-relancer: #f1c453; --a-tester: #86d07a; --a-rediger: #a29bf3; --a-decider: #f3f1ff; --a-majjira: #a9b6c3; --a-attendre: #aaa4d6; --a-autre: #aaa4d6;
+  --a-repondre: #f283aa; --a-relancer: #f1c453; --a-tester: #86d07a; --a-rediger: #a29bf3; --a-decider: #f3f1ff; --a-majjira: #a9b6c3; --a-attendre: #aaa4d6; --a-organiser: #6fd3e3; --a-autre: #aaa4d6;
   --ombre: 0 1px 0 rgb(0 0 0 / .3);
   --ombre-haute: 0 2px 0 rgb(0 0 0 / .3), 0 22px 38px -18px rgb(0 0 0 / .9);
   color-scheme: dark;
@@ -200,10 +200,11 @@ button.groupe.clair:hover, .groupe.clair.actif { background: var(--g); color: #1
 
 /* Actions à traiter : une couleur et un pictogramme par type */
 .action { --a: var(--a-autre); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; background: color-mix(in srgb, var(--a) 9%, var(--terre)); }
-.a-repondre { --a: var(--a-repondre); } .a-relancer { --a: var(--a-relancer); } .a-tester { --a: var(--a-tester); } .a-rediger { --a: var(--a-rediger); } .a-decider { --a: var(--a-decider); } .a-majjira { --a: var(--a-majjira); } .a-attendre { --a: var(--a-attendre); }
+.a-repondre { --a: var(--a-repondre); } .a-relancer { --a: var(--a-relancer); } .a-tester { --a: var(--a-tester); } .a-rediger { --a: var(--a-rediger); } .a-decider { --a: var(--a-decider); } .a-majjira { --a: var(--a-majjira); } .a-organiser { --a: var(--a-organiser); } .a-attendre { --a: var(--a-attendre); }
 .action .type { display: flex; align-items: center; gap: 9px; color: var(--a); font-weight: 700; }
 .action .type svg { width: 32px; height: 32px; padding: 7px; border-radius: 11px; background: var(--a); color: var(--terre); flex: none; }
 .action .type span { margin-left: auto; font-size: 12.5px; font-weight: 400; color: var(--encre-douce); }
+.action .message { white-space: pre-wrap; background: var(--terre); border-radius: 12px; padding: 10px 12px; font-size: 14px; line-height: 1.45; }
 .action .pour { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
 
 /* Filtres de groupes */
