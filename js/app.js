@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=8';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=8';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=8';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=8';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=9';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=9';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=9';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=9';
 
-const VERSION = '8';
+const VERSION = '9';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -201,6 +201,9 @@ async function charger() {
     verifier(base.from('atlas_notes').select('ticket_cle,date_note,auteur,texte').eq('provenance', 'jira').gte('date_note', depuis).order('date_note', { ascending: false }).limit(300), 'Lecture des nouveautés'),
   ]);
   etat.reglages = Object.fromEntries(reglages.map((r) => [r.cle, r.valeur]));
+  if (typeof etat.reglages.etats_geles === 'string') {
+    try { etat.reglages.etats_geles = JSON.parse(etat.reglages.etats_geles); } catch (e) { etat.reglages.etats_geles = [etat.reglages.etats_geles]; }
+  }
   etat.tickets = tickets;
   etat.sujets = sujets;
   etat.liaisons = liaisons;
@@ -290,6 +293,24 @@ function puceNumevo(d, lien = false) {
   const balise = lien ? `a href="#demande/${n(d.cle)}"` : 'span';
   return `<${balise} class="numevo" style="--cf:${c1};--cf2:${c2}" title="${n(titre)}">${n(prefixe)} <b>${n(numero)}</b></${lien ? 'a' : 'span'}>`;
 }
+// Couleurs des étiquettes : les plus courantes ont la leur, les autres en reçoivent une stable d'après leur nom
+const COULEURS_GROUPES = { m3: '#d6417f', aquarelle: '#4f9a2a', rep: '#e07a1f', resah: '#7a4fd0', bi: '#1098ad', web: '#2f6fd6', akeneo: '#a23fb5', mvp: '#d92b2b', bdt: '#8a1050', edi: '#7c8a1a' };
+const PALETTE_GROUPES = ['#d6417f', '#4f9a2a', '#e07a1f', '#7a4fd0', '#1098ad', '#2f6fd6', '#a23fb5', '#d92b2b', '#7c8a1a', '#b8860b'];
+function couleurGroupe(famille, nom) {
+  if (famille === 'filiale') return COULEURS_FILIALES[nom] || 'var(--f-aucune)';
+  if (famille === 'etape') return `var(--e${rangEtape(nom) || 1})`;
+  const cle = String(nom).toLowerCase();
+  if (COULEURS_GROUPES[cle]) return COULEURS_GROUPES[cle];
+  let h = 0;
+  for (const c of cle) h = (h * 31 + c.charCodeAt(0)) % 9973;
+  return PALETTE_GROUPES[h % PALETTE_GROUPES.length];
+}
+/** Une demande est gelée quand son NUMEVO est dans un état "non priorisé" (liste tenue dans les réglages). */
+function estGelee(d) {
+  const etats = etat.reglages.etats_geles;
+  return Boolean(d.numevo && Array.isArray(etats) && etats.includes(d.numevo.etat_jira));
+}
+
 function legendeFiliales() {
   const item = (nom, fond) => `<span><i style="background:${fond}"></i>${nom}</span>`;
   return `<div class="legende">Couleur du numéro ${Object.entries(COULEURS_FILIALES).map(([nom, c]) => item(nom, c)).join('')}${item('Plus de deux filiales', 'var(--f-plusieurs)')}${item('Non renseignée', 'var(--f-aucune)')}</div>`;
@@ -311,7 +332,7 @@ function pucesGroupes(d, filtres = [], familles = Object.keys(FAMILLES)) {
   for (const famille of familles) {
     for (const nom of d.groupes[famille]) {
       const actif = filtres.some((f) => f.famille === famille && f.nom === nom);
-      puces.push(`<button class="groupe ${actif ? 'actif' : ''}" data-action="groupe" data-famille="${famille}" data-nom="${n(nom)}" title="Voir toutes les demandes ${n(FAMILLES[famille].toLowerCase())} ${n(nom)}">${n(nom)}</button>`);
+      puces.push(`<button class="groupe ${actif ? 'actif' : ''}" style="--g:${couleurGroupe(famille, nom)}" data-action="groupe" data-famille="${famille}" data-nom="${n(nom)}" title="Voir toutes les demandes ${n(FAMILLES[famille].toLowerCase())} ${n(nom)}">${n(nom)}</button>`);
     }
   }
   return puces.length ? `<div class="groupes">${puces.join('')}</div>` : '';
@@ -345,6 +366,7 @@ function blocProchaine(sujetId) {
 function tamponDemande(d) {
   const main = mainDemande(d);
   const ailleurs = Boolean(main && main.qui !== moi());
+  if (!d.finie && estGelee(d)) return { html: '<span class="tampon gele">Dépriorisé</span>', attend: true, gelee: true, main };
   if (d.etape === 'Livré') return { html: '<span class="tampon livre">Livré</span>', attend: false, main };
   if (d.etape === 'Abandonné') return { html: '<span class="tampon abandon">Abandonné</span>', attend: true, main };
   if (ailleurs) return { html: `<span class="tampon" title="La main est chez ${n(main.qui)}">Attend ${n(main.qui)}</span>`, attend: true, main };
@@ -368,7 +390,7 @@ function carteDemande(d, filtres = [], depuis = null) {
       ? '<div class="marque a-moi">La main est à toi</div>'
       : `<div class="marque">${avatar(tampon.main.qui)}La main est chez ${n(tampon.main.qui)}${tampon.main.depuis ? ` depuis ${n(ilYA(tampon.main.depuis))}` : ''}</div>`;
   }
-  return `<article class="carte sujet dossard cliquable ${tampon.attend ? 'attend' : ''} ${nouvelle ? 'nouveau' : ''}" style="--cf:${c1};--cf2:${c2}" data-aller="demande/${n(d.cle)}" tabindex="0">
+  return `<article class="carte sujet dossard cliquable ${tampon.attend ? 'attend' : ''} ${tampon.gelee ? 'gelee' : ''} ${nouvelle ? 'nouveau' : ''}" style="--cf:${c1};--cf2:${c2}" data-aller="demande/${n(d.cle)}" tabindex="0">
     ${nouvelle ? '<i class="neuf" title="A bougé depuis ta dernière visite"></i>' : ''}
     <div class="talon">
       <div class="no ${numero.length > 3 ? 'long' : ''}"><small>${n(prefixe)}</small><b>${n(numero)}</b></div>
@@ -427,7 +449,7 @@ function vueAujourdhui() {
     || (t.statut === 'fait' && jourLocal(t.fait_le) === jour)));
   duJour.sort((a, b) => (a.statut === 'fait') - (b.statut === 'fait'));
   const ouvertes = duJour.filter((t) => t.statut !== 'fait').length + contrat.filter((t) => t.statut !== 'fait').length;
-  const actives = etat.demandes.filter((d) => !d.finie).sort((a, b) => String(b.derniereActivite || '').localeCompare(String(a.derniereActivite || '')));
+  const actives = etat.demandes.filter((d) => !d.finie).sort((a, b) => estGelee(a) - estGelee(b) || String(b.derniereActivite || '').localeCompare(String(a.derniereActivite || '')));
   const nouvelles = actives.filter(estNouvelle).length;
   const dateLongue = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   const sousTitre = `${ouvertes ? `${ouvertes} tâche${ouvertes > 1 ? 's' : ''} à faire aujourd'hui` : 'Rien de prévu pour l\'instant'}. ${nouvelles ? `${nouvelles} demande${nouvelles > 1 ? 's ont' : ' a'} bougé depuis ta dernière visite.` : 'Rien de neuf sur tes demandes.'}`;
@@ -539,11 +561,11 @@ function passeFiltres(d, filtres) {
 function vueDemandes() {
   const filtres = filtresDemandes();
   const visibles = etat.demandes.filter((d) => etat.demandesFinies || !d.finie);
-  const liste = visibles.filter((d) => passeFiltres(d, filtres)).sort((a, b) => a.rang - b.rang || String(b.derniereActivite || '').localeCompare(String(a.derniereActivite || '')));
+  const liste = visibles.filter((d) => passeFiltres(d, filtres)).sort((a, b) => estGelee(a) - estGelee(b) || a.rang - b.rang || String(b.derniereActivite || '').localeCompare(String(a.derniereActivite || '')));
   const tous = inventaireGroupes(visibles);
   const restants = inventaireGroupes(liste);
   const estActif = (famille, nom) => filtres.some((f) => f.famille === famille && f.nom === nom);
-  const puce = (famille, nom, compte) => `<button class="groupe ${estActif(famille, nom) ? 'actif' : ''}" ${compte || estActif(famille, nom) ? '' : 'style="opacity:.4"'} data-action="groupe" data-famille="${famille}" data-nom="${n(nom)}">${n(nom)}<small>${compte}</small></button>`;
+  const puce = (famille, nom, compte) => `<button class="groupe ${famille === 'etape' ? 'clair' : ''} ${estActif(famille, nom) ? 'actif' : ''}" style="--g:${couleurGroupe(famille, nom)}${compte || estActif(famille, nom) ? '' : ';opacity:.4'}" data-action="groupe" data-famille="${famille}" data-nom="${n(nom)}">${n(nom)}<small>${compte}</small></button>`;
   const lignes = Object.entries(FAMILLES).map(([famille, libelle]) => {
     const noms = [...tous[famille].keys()].sort((a, b) => (tous[famille].get(b) - tous[famille].get(a)) || a.localeCompare(b, 'fr'));
     if (!noms.length) return '';
@@ -575,20 +597,46 @@ function ligneTicket(t) {
 
 // ---------- Vue Tableau ----------
 
+const MODES_TABLEAU = { etape: 'Par avancement', filiale: 'Par filiale', etiquette: 'Par groupe', outil: 'Par outil' };
+const SANS_GROUPE = { filiale: 'Sans filiale', etiquette: 'Sans groupe', outil: 'Sans outil' };
+
+function miniDemande(d, parEtape) {
+  const tampon = tamponDemande(d);
+  return `<article class="mini ${tampon.attend ? 'attend' : ''} ${tampon.gelee ? 'gelee' : ''}" ${parEtape ? 'draggable="true"' : ''} data-sujet="${d.id}" data-aller="demande/${n(d.cle)}" tabindex="0">
+    ${puceNumevo(d)}<p>${n(d.titre)}</p>
+    <div class="pied">${parEtape ? '' : `<b class="teinte t${d.rang + 1}">${n(d.etape)}</b>`}${tampon.html}${((p) => (p ? etiquetteEcheance(p.echeance, p.retard) : ''))(prochaineAction(d.id))}${parEtape && d.origineEtape === 'main' ? '<span>placée à la main</span>' : ''}</div></article>`;
+}
+
 function vueTableau() {
-  const actives = etat.demandes.filter((d) => d.etape !== 'Abandonné');
-  const colonnes = ETAPES.map((etape, i) => {
-    const cartes = actives.filter((d) => d.etape === etape).sort((a, b) => String(b.derniereActivite || '').localeCompare(String(a.derniereActivite || '')));
-    return `<section class="colonne t${i + 1}" data-etape="${n(etape)}">
-      <header>${n(etape)}<span>${cartes.length}</span></header>
-      ${cartes.map((d) => { const tampon = tamponDemande(d); return `<article class="mini ${tampon.attend ? 'attend' : ''}" draggable="true" data-sujet="${d.id}" data-aller="demande/${n(d.cle)}" tabindex="0">
-        ${puceNumevo(d)}<p>${n(d.titre)}</p>
-        <div class="pied">${tampon.html}${((p) => (p ? etiquetteEcheance(p.echeance, p.retard) : ''))(prochaineAction(d.id))}${d.origineEtape === 'main' ? '<span>placée à la main</span>' : ''}</div></article>`; }).join('')}
-    </section>`;
-  }).join('');
-  return `${entete('Tableau')}
+  const demande = (location.hash.match(/^#tableau\/(\w+)/) || [])[1];
+  const mode = MODES_TABLEAU[demande] ? demande : 'etape';
+  const bascule = `<div class="bascule">${Object.entries(MODES_TABLEAU).map(([m, nom]) => `<a class="${m === mode ? 'ici' : ''}" href="#tableau${m === 'etape' ? '' : `/${m}`}">${nom}</a>`).join('')}</div>`;
+  let colonnes;
+  let nombre = 7;
+  if (mode === 'etape') {
+    const actives = etat.demandes.filter((d) => d.etape !== 'Abandonné');
+    colonnes = ETAPES.map((etape, i) => {
+      const cartes = actives.filter((d) => d.etape === etape).sort((a, b) => estGelee(a) - estGelee(b) || String(b.derniereActivite || '').localeCompare(String(a.derniereActivite || '')));
+      return `<section class="colonne t${i + 1}" data-etape="${n(etape)}">
+        <header>${n(etape)}<span>${cartes.length}</span></header>
+        ${cartes.map((d) => miniDemande(d, true)).join('')}
+      </section>`;
+    }).join('');
+  } else {
+    // Une demande qui touche plusieurs filiales, groupes ou outils apparaît dans chacune des colonnes concernées
+    const actives = etat.demandes.filter((d) => !d.finie);
+    const effectifs = inventaireGroupes(actives)[mode];
+    const noms = [...effectifs.keys()].sort((a, b) => effectifs.get(b) - effectifs.get(a) || a.localeCompare(b, 'fr'));
+    const tri = (a, b) => estGelee(a) - estGelee(b) || b.rang - a.rang;
+    const colonne = (nom, cartes, couleur) => `<section class="colonne" style="--t:${couleur}"><header>${n(nom)}<span>${cartes.length}</span></header>${cartes.sort(tri).map((d) => miniDemande(d, false)).join('')}</section>`;
+    const sans = actives.filter((d) => !d.groupes[mode].length);
+    colonnes = noms.map((nom) => colonne(nom, actives.filter((d) => d.groupes[mode].includes(nom)), couleurGroupe(mode, nom))).join('')
+      + (sans.length ? colonne(SANS_GROUPE[mode], sans, 'var(--f-aucune)') : '');
+    nombre = noms.length + (sans.length ? 1 : 0);
+  }
+  return `${entete('Tableau', '', bascule)}
     ${legendeFiliales()}
-    <div class="tableau" style="margin-top:12px">${colonnes}</div>`;
+    <div class="tableau" style="margin-top:12px;grid-template-columns:repeat(${Math.max(nombre, 1)}, minmax(${mode === 'etape' ? 168 : 200}px, 1fr))">${colonnes}</div>`;
 }
 
 // ---------- Vues Projets et Hors tickets ----------
@@ -862,12 +910,14 @@ async function panneauDemande(cle) {
     descriptif = (numevo[0] || {}).descriptif || '';
   } catch (e) { bulle(e.message, true); }
   if (location.hash !== `#demande/${encodeURIComponent(cle)}` && location.hash !== `#demande/${cle}`) return;
+  const planner = notes.filter((x) => x.provenance === 'planner');
+  notes = notes.filter((x) => x.provenance !== 'planner');
 
   const taches = etat.taches.filter((t) => t.sujet_id === d.id).sort((a, b) => (a.statut === 'fait') - (b.statut === 'fait'));
   const manuelles = d.sujet.groupes || [];
   const autos = Object.keys(FAMILLES).flatMap((famille) => d.groupes[famille].map((nom) => {
     const retirable = famille === 'etiquette' && manuelles.includes(nom);
-    return `<span class="groupe"><button class="lien-bouton" style="text-decoration:none;font-weight:600" data-action="groupe" data-famille="${famille}" data-nom="${n(nom)}">${n(nom)}</button>${retirable ? ` <button class="lien-bouton" style="text-decoration:none" data-action="groupe-retirer" data-sujet="${d.id}" data-nom="${n(nom)}" aria-label="Retirer l'étiquette ${n(nom)}">×</button>` : ''}</span>`;
+    return `<span class="groupe" style="--g:${couleurGroupe(famille, nom)}"><button class="lien-bouton" style="text-decoration:none;font-weight:600" data-action="groupe" data-famille="${famille}" data-nom="${n(nom)}">${n(nom)}</button>${retirable ? ` <button class="lien-bouton" style="text-decoration:none" data-action="groupe-retirer" data-sujet="${d.id}" data-nom="${n(nom)}" aria-label="Retirer l'étiquette ${n(nom)}">×</button>` : ''}</span>`;
   })).join('');
   const connues = new Map();
   for (const e of [...inventaireGroupes(etat.demandes).etiquette.keys(), ...etat.projets.map((pr) => pr.titre), ...etat.tickets.flatMap((t) => t.themes || [])]) if (!connues.has(e.toLowerCase())) connues.set(e.toLowerCase(), e);
@@ -885,14 +935,14 @@ async function panneauDemande(cle) {
       <div class="etape" style="margin-top:8px"><b class="teinte t${d.rang + 1}">${n(d.etape)}</b>
         <label class="doux" style="font-size:13px">Placer à la main
           <select data-action="etape-main" data-sujet="${d.id}"><option value="">Automatique</option>${ETAPES.map((e) => `<option ${d.origineEtape === 'main' && d.etape === e ? 'selected' : ''}>${n(e)}</option>`).join('')}</select></label></div>
-      ${d.attente ? '<div class="marque attente" style="margin-top:10px"><i class="point"></i>En attente</div>' : ''}
+      ${estGelee(d) ? '<div class="marque gel" style="margin-top:10px">Sujet dépriorisé : il garde son étape mais il est gelé</div>' : (d.attente ? '<div class="marque attente" style="margin-top:10px"><i class="point"></i>En attente</div>' : '')}
     </div>
 
     <div class="section"><h3>Groupes</h3>
       <div class="groupes">${autos}
 </div>
       <div class="groupes" style="margin-top:10px"><span class="doux" style="font-size:13px">Ajouter</span>
-        ${suggestions.map((e) => `<button class="groupe suggestion" data-action="groupe-ajouter" data-sujet="${d.id}" data-nom="${n(e)}">+ ${n(e)}</button>`).join('')}
+        ${suggestions.map((e) => `<button class="groupe suggestion" style="--g:${couleurGroupe('etiquette', e)}" data-action="groupe-ajouter" data-sujet="${d.id}" data-nom="${n(e)}">+ ${n(e)}</button>`).join('')}
         <form class="ajout-groupe" data-form="groupe" data-sujet="${d.id}"><input type="text" name="nom" placeholder="Autre étiquette" aria-label="Nouvelle étiquette" autocomplete="off" required><button class="bouton second petit" type="submit">Ajouter</button></form></div></div>
 
     <div class="section"><h3>Tickets</h3>
@@ -904,6 +954,7 @@ async function panneauDemande(cle) {
     <div class="section"><h3>Tâches</h3><div class="carte">
       <ul class="taches">${taches.map((t) => ligneTache(t)).join('')}</ul>${formulaireTache(`data-sujet="${d.id}"`)}</div></div>
 
+    ${planner.length ? `<div class="section"><details><summary>Repris de Planner</summary><div style="margin-top:8px">${planner.map((x) => `<div class="note planner"><div class="texte-jira">${rendreTexteJira(x.texte)}</div></div>`).join('')}</div></details></div>` : ''}
     <div class="section"><details><summary>Descriptif de la demande</summary><div class="texte-jira carte" style="margin-top:8px">${rendreTexteJira(descriptif || 'Aucun descriptif.')}</div></details></div>
     </div><div>
     <div class="section"><h3>Fil de la demande <small>${notes.length} notes</small></h3>
@@ -968,7 +1019,7 @@ function vueImport() {
     <div class="pile">
       <div class="carte"><h2>Déposer un export</h2>
         <p class="doux">Export Jira au format CSV (tous les champs).</p>
-        <input type="file" id="fichiers" accept=".csv,text/csv" multiple>
+        <input type="file" id="fichiers" accept=".csv,text/csv,.json,application/json" multiple>
         <label class="case"><input type="checkbox" id="import-tout"> Garder tous les tickets du fichier, sans filtrer</label>
         <button type="button" class="bouton" data-action="importer">Importer</button>
         <pre id="journal-import" class="journal" hidden></pre></div>
@@ -1005,6 +1056,17 @@ async function envoyerParLots(table, lignes, options, taille = 200) {
   }
   return inseres;
 }
+/** Complément de notes rattachées à des demandes : { notes: [{ numevo, date, provenance, texte, empreinte }] }. Sans doublon. */
+async function importerComplement(donnees) {
+  const parNumevo = new Map(etat.sujets.filter((x) => x.numevo_cle).map((x) => [x.numevo_cle, x.id]));
+  const lignes = (donnees.notes || []).filter((x) => parNumevo.has(x.numevo) && x.texte && x.empreinte)
+    .map((x) => ({ sujet_id: parNumevo.get(x.numevo), date_note: x.date, provenance: x.provenance, texte: x.texte, empreinte: x.empreinte }));
+  if (!lignes.length) return 0;
+  const connues = new Set((await verifier(base.from('atlas_notes').select('empreinte').in('sujet_id', [...new Set(lignes.map((x) => x.sujet_id))]), 'Lecture des notes')).map((x) => x.empreinte));
+  const nouvelles = lignes.filter((x) => !connues.has(x.empreinte));
+  for (let i = 0; i < nouvelles.length; i += 50) await verifier(base.from('atlas_notes').insert(nouvelles.slice(i, i + 50)), 'Ajout des notes');
+  return nouvelles.length;
+}
 async function importer(bouton) {
   const fichiers = [...$('#fichiers').files];
   if (!fichiers.length) { bulle('Choisis au moins un fichier.', true); return; }
@@ -1018,6 +1080,12 @@ async function importer(bouton) {
   try {
     for (const fichier of fichiers) {
       journal(`Lecture de ${fichier.name}…`);
+      if (/\.json$/i.test(fichier.name)) {
+        const ajoutees = await importerComplement(JSON.parse(await fichier.text()));
+        notesAjoutees += ajoutees;
+        journal(`  ${ajoutees} notes ajoutées.`);
+        continue;
+      }
       const donnees = convertirExport(await fichier.text(), moi());
       const connues = new Set((await toutLire('atlas_tickets', 'cle', 'cle')).map((t) => t.cle));
       const retenues = toutGarder
