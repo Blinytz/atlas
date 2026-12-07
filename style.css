@@ -441,3 +441,12 @@ label.case { display: flex; align-items: center; gap: 6px; }
 @media (max-width: 600px) { .attente { grid-template-columns: minmax(0, 1fr) auto; } .attente .numevo { justify-self: start; } .attente .jira { display: none; } }
 
 .tickets-projet summary { font-size: 13.5px; color: var(--encre-douce); font-weight: 600; margin-bottom: 6px; }
+
+.boutons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.raison { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; align-items: start; padding: 8px 10px; border-radius: 14px; background: var(--terre); }
+.raison + .raison { margin-top: 5px; }
+.raison[data-aller] { cursor: pointer; }
+.raison span { display: grid; gap: 1px; min-width: 0; }
+.raison b { font-weight: 600; font-size: 14px; }
+.raison small { font-size: 13.5px; line-height: 1.4; }
+.raison a.groupe { text-decoration: none; }

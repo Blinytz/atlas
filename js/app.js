@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=17';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=17';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=17';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=17';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=18';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=18';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=18';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=18';
 
-const VERSION = '17';
+const VERSION = '18';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -346,6 +346,16 @@ function couleurGroupe(famille, nom) {
 function estProjet(famille, nom) {
   return famille === 'etiquette' && etat.projets.some((pr) => pr.nature === 'projet' && pr.titre.toLowerCase() === String(nom).toLowerCase());
 }
+/** Les projets auxquels une demande est rattachée, avec la raison du lien quand elle est renseignée. */
+function projetsDe(d) {
+  const raisons = d.sujet.raisons_projets || {};
+  return etat.projets.filter((pr) => pr.demandes.some((x) => x.id === d.id)).map((pr) => ({ pr, raison: raisons[pr.titre.toLowerCase()] || '' }));
+}
+function ligneRaison(d, pr, raison, avecProjet) {
+  return `<div class="raison" ${avecProjet ? '' : `data-aller="demande/${n(d.cle)}" tabindex="0"`}>
+    ${avecProjet ? `<a class="groupe projet" style="--g:${couleurGroupe('etiquette', pr.titre)}" href="#projet/${pr.id}">${n(pr.titre.toUpperCase())}</a>` : puceNumevo(d)}
+    <span>${avecProjet ? '' : `<b>${n(d.titre)}</b>`}<small class="${raison ? '' : 'doux'}">${n(raison || 'Raison du lien à préciser')}</small></span></div>`;
+}
 const libelleGroupe = (famille, nom) => (estProjet(famille, nom) ? String(nom).toUpperCase() : nom);
 
 /** Une demande est gelée quand son NUMEVO est dans un état "non priorisé" (liste tenue dans les réglages). */
@@ -492,7 +502,7 @@ function carteAction(t, dansFiche = false) {
     ${t.action_destinataire ? `<div class="pour">${avatar(t.action_destinataire)}Pour ${n(t.action_destinataire)}</div>` : ''}
     ${dansFiche && t.action_message ? `<div class="message">${n(t.action_message)}</div>` : ''}
     ${dansFiche ? '' : `<div class="cles">${d ? puceNumevo(d, true) : `<a class="cle" href="#ticket/${n(t.cle)}">${n(t.cle)}</a>`}${d && d.cle !== t.cle ? `<a class="cle" href="#ticket/${n(t.cle)}">${n(t.cle)}</a>` : ''}${lienJira(t.cle)}</div>`}
-    ${t.action_message ? `<div><button class="bouton" data-action="copier-message" data-cle="${n(t.cle)}">Copier le message</button>${dansFiche ? ` ${lienJira(t.cle, 'Ouvrir dans Jira')}` : ''}</div>` : ''}
+    <div class="boutons">${t.action_message ? `<button class="bouton" data-action="copier-message" data-cle="${n(t.cle)}">Copier le message</button>` : ''}${type.code === 'relancer' ? `<button class="bouton second" data-action="relance-faite" data-cle="${n(t.cle)}">Relance faite</button>` : ''}${dansFiche && t.action_message ? lienJira(t.cle, 'Ouvrir dans Jira') : ''}</div>
   </article>`;
 }
 
@@ -740,7 +750,7 @@ function vueInterlocuteurs() {
         ${puceNumevo(d)}<span class="quoi"><b>${n(d.titre)}</b><small>${n((porteur && (porteur.attendu || porteur.action_objet)) || '')}${direct ? '' : ` (côté ${n(attente.qui)})`}</small></span>
         <time class="${attente.due ? 'retard' : ''}">${attente.jours} j ouvrés</time>${lienJira(d.cle)}</div>`).join('')}</div>
       <details><summary>Message de relance</summary><div class="message">${n(messageRelance(nom, sujets))}</div></details>
-      <div><button class="bouton" data-action="copier-relance" data-nom="${n(nom)}">Copier la relance</button></div>
+      <div class="boutons"><button class="bouton" data-action="copier-relance" data-nom="${n(nom)}">Copier la relance</button><button class="bouton second" data-action="relance-faite" data-nom="${n(nom)}">Relance faite</button></div>
     </article>`).join('');
   return `${entete('Interlocuteurs', '', reglage)}
     <section class="pile-large">${cartes || '<p class="vide">Tu n\'attends personne en ce moment.</p>'}</section>`;
@@ -814,8 +824,8 @@ async function panneauProjet(id) {
     <div class="panneau-tete"><div class="gros"><div><span class="numevo">${NATURES[pr.nature] || 'Projet'}</span>${pr.sujet.code ? `<span class="cle">Jira ${n(pr.sujet.code)}</span>` : ''}</div><h2>${n(pr.titre)}</h2></div>
       <button class="bouton second" data-action="fermer">Fermer</button></div>
     ${pr.tickets.length ? `<div class="section"><h3>Tickets du projet</h3>${pr.tickets.map((t) => ligneTicket(t)).join('')}</div>` : ''}
-    <div class="section"><h3>Demandes liées</h3>
-      ${pr.demandes.length ? `<div class="grille">${pr.demandes.map((d) => carteDemande(d)).join('')}</div>` : `<p class="doux" style="margin:0">Aucune. Ajoute l'étiquette "${n(pr.titre)}" sur une demande pour la relier à ce projet.</p>`}</div>
+    <div class="section"><h3>Demandes liées <small>${pr.demandes.length}</small></h3>
+      ${pr.demandes.length ? pr.demandes.map((d) => ligneRaison(d, pr, (d.sujet.raisons_projets || {})[pr.titre.toLowerCase()] || '', false)).join('') : `<p class="doux" style="margin:0">Aucune. Ajoute l'étiquette ${n(pr.titre.toUpperCase())} sur une demande pour la relier à ce projet.</p>`}</div>
     <div class="section"><h3>Tâches</h3><div class="carte"><ul class="taches">${taches.map((t) => ligneTache(t)).join('')}</ul>${formulaireTache(`data-sujet="${pr.id}"`)}</div></div>
     ${blocNotes(notes, `data-sujet="${pr.id}"`)}
     ${pr.sujet.code ? '' : `<div class="section"><button class="lien-bouton" data-action="chantier-clore" data-id="${pr.id}">Archiver ce projet</button></div>`}`);
@@ -1075,6 +1085,7 @@ async function panneauDemande(cle) {
         ${suggestions.map((e) => `<button class="groupe suggestion" style="--g:${couleurGroupe('etiquette', e)}" data-action="groupe-ajouter" data-sujet="${d.id}" data-nom="${n(e)}">+ ${n(libelleGroupe('etiquette', e))}</button>`).join('')}
         <form class="ajout-groupe" data-form="groupe" data-sujet="${d.id}"><input type="text" name="nom" placeholder="Autre étiquette" aria-label="Nouvelle étiquette" autocomplete="off" required><button class="bouton second petit" type="submit">Ajouter</button></form></div></div>
 
+    ${projetsDe(d).length ? `<div class="section"><h3>Projets</h3>${projetsDe(d).map(({ pr, raison }) => ligneRaison(d, pr, raison, true)).join('')}</div>` : ''}
     <div class="section"><h3>Tickets</h3>
       ${d.numevo ? ligneTicket(d.numevo) : ''}
       ${d.amoa.map((a) => ligneTicket(a)).join('') || '<p class="doux" style="margin:6px 0 0">Pas encore de ticket AMOA lié.</p>'}
@@ -1281,6 +1292,35 @@ async function majTache(id, modification) {
   if (t) Object.assign(t, modification);
   redessiner();
 }
+/** Marque des relances comme envoyées : le compteur d'attente repart de zéro et une note datée garde la trace. Annulable. */
+async function relanceFaite(cibles) {
+  if (!cibles.length) return;
+  const maintenant = new Date().toISOString();
+  const avant = cibles.map((c) => ({ cle: c.ticket.cle, main_depuis: c.ticket.main_depuis || null }));
+  const notes = [];
+  for (const c of cibles) {
+    await verifier(base.from('atlas_tickets').update({ main_depuis: maintenant, derniere_relance: maintenant }).eq('cle', c.ticket.cle), 'Enregistrement de la relance');
+    const reel = etat.parCle.get(c.ticket.cle);
+    if (reel) reel.main_depuis = maintenant;
+    if (c.d) {
+      const texte = `Relance envoyée${c.a ? ` à ${c.a}` : ''}`;
+      const creees = await verifier(base.from('atlas_notes').insert([{ sujet_id: c.d.id, date_note: maintenant, auteur: moi() || null, provenance: 'saisie', texte, empreinte: empreinte(`${maintenant}|${c.ticket.cle}|${texte}`) }]).select('id'), 'Note de relance');
+      notes.push(...creees.map((x) => x.id));
+    }
+  }
+  construire();
+  redessiner();
+  bulle(cibles.length > 1 ? `${cibles.length} relances notées` : 'Relance notée', false, async () => {
+    for (const a of avant) {
+      await verifier(base.from('atlas_tickets').update({ main_depuis: a.main_depuis, derniere_relance: null }).eq('cle', a.cle), 'Annulation de la relance');
+      const reel = etat.parCle.get(a.cle);
+      if (reel) reel.main_depuis = a.main_depuis;
+    }
+    if (notes.length) await verifier(base.from('atlas_notes').delete().in('id', notes), 'Annulation de la relance');
+    construire();
+    redessiner();
+  });
+}
 async function majSujet(id, modification) {
   await verifier(base.from('atlas_sujets').update(modification).eq('id', id), 'Mise à jour');
   const s = etat.sujets.find((x) => x.id === id);
@@ -1407,7 +1447,7 @@ document.addEventListener('click', (evenement) => {
         etat.annuler = null;
         clearTimeout(minuterieBulle);
         $('#bulle').hidden = true;
-        if (retablir) { await retablir(); bulle('Suppression annulée'); }
+        if (retablir) { await retablir(); bulle('Annulé'); }
       },
       'note-modifier': () => { etat.noteEnEdition = id; etat.noteASupprimer = null; router(); },
       'note-annuler': () => { etat.noteEnEdition = null; router(); },
@@ -1425,6 +1465,17 @@ document.addEventListener('click', (evenement) => {
       'tickets-effacer': () => { etat.filtresTickets = { portee: 'tous', projet: '', theme: '', ouverts: false }; etat.recherche = null; etat.texteRecherche = ''; etat.infoRecherche = ''; if (location.hash !== '#tickets') location.hash = '#tickets'; else dessinerFond(); },
       'importer': () => importer(action),
       'copier-reglage': async () => { await navigator.clipboard.writeText(etat.reglages[action.dataset.cle]); bulle('Requête copiée'); },
+      'relance-faite': () => {
+        let cibles = [];
+        if (action.dataset.nom) {
+          const fiche = interlocuteurs().find((x) => x.nom === action.dataset.nom);
+          cibles = fiche ? fiche.sujets.map((x) => ({ ticket: x.porteur, d: x.d, a: action.dataset.nom })) : [];
+        } else {
+          const ticket = etat.parCle.get(action.dataset.cle);
+          if (ticket) cibles = [{ ticket, d: etat.demandeDuTicket.get(ticket.cle), a: ticket.action_destinataire || ticket.main_chez || '' }];
+        }
+        return relanceFaite(cibles.filter((c) => c.ticket));
+      },
       'copier-relance': async () => {
         const fiche = interlocuteurs().find((x) => x.nom === action.dataset.nom);
         if (!fiche) return;
