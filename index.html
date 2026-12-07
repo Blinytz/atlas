@@ -6,103 +6,44 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
   <title>Atlas</title>
+  <script>
+    // Thème appliqué avant l'affichage pour éviter un éclair de couleur
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('atlas-theme'); } catch (e) {}
+      if (!t) t = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'nuit' : 'jour';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <!-- Écran de connexion -->
-  <main id="ecran-connexion" class="centre" hidden>
-    <form id="form-connexion" class="carte">
-      <h1>Atlas</h1>
+  <main id="ecran-connexion" class="centre-page" hidden>
+    <form id="form-connexion">
+      <h1>
+        <svg viewBox="0 0 28 28" fill="none" width="34" height="34" aria-hidden="true"><circle cx="14" cy="14" r="12.5" stroke="currentColor" stroke-width="2"/><path d="M18.8 9.2 15.6 15.6 9.2 18.8 12.4 12.4z" fill="#f4c64f" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        Atlas
+      </h1>
       <label>Adresse
         <input type="email" id="connexion-adresse" autocomplete="username" required>
       </label>
       <label>Mot de passe
         <input type="password" id="connexion-mdp" autocomplete="current-password" required>
       </label>
-      <button type="submit" class="principal">Se connecter</button>
+      <button type="submit" class="bouton">Se connecter</button>
       <p id="connexion-erreur" class="erreur" role="alert"></p>
     </form>
   </main>
 
-  <!-- Application -->
-  <div id="application" hidden>
-    <header class="barre">
-      <a href="#tickets" class="marque">Atlas</a>
-      <input type="search" id="recherche" placeholder="Rechercher dans les tickets, les notes et les pièces jointes" aria-label="Recherche">
-      <nav>
-        <a href="#tickets" data-onglet="tickets">Tickets</a>
-        <a href="#import" data-onglet="import">Import</a>
-        <button type="button" id="deconnexion" class="discret">Déconnexion</button>
-      </nav>
-    </header>
-
-    <section id="vue-tickets">
-      <div class="filtres">
-        <label>Portée
-          <select id="filtre-portee">
-            <option value="miens">Mes tickets</option>
-            <option value="suivis">Tickets suivis</option>
-            <option value="tous">Tous, liés compris</option>
-          </select>
-        </label>
-        <label>Projet
-          <select id="filtre-projet"><option value="">Tous</option></select>
-        </label>
-        <label>Étape
-          <select id="filtre-etape"><option value="">Toutes</option></select>
-        </label>
-        <label class="case"><input type="checkbox" id="filtre-ouverts" checked> Ouverts seulement</label>
-        <span id="compteur" class="compteur"></span>
-      </div>
-      <p id="etat-recherche" class="info" hidden></p>
-      <div class="tableau-cadre">
-        <table id="tableau">
-          <thead>
-            <tr>
-              <th data-tri="cle">Ticket</th>
-              <th data-tri="resume">Résumé</th>
-              <th data-tri="etape">Étape</th>
-              <th data-tri="etat_jira" class="large">État Jira</th>
-              <th data-tri="responsable" class="large">Responsable</th>
-              <th data-tri="criticite" class="large">Crit.</th>
-              <th data-tri="echeance">Échéance</th>
-              <th data-tri="maj_jira" class="large">Mis à jour</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-        <p id="vide" class="info" hidden>Aucun ticket. Commence par l'onglet Import.</p>
-      </div>
-    </section>
-
-    <section id="vue-import" hidden>
-      <div class="carte large-carte">
-        <h2>Importer un export Jira</h2>
-        <p>Dans Jira, lance la recherche puis choisis Exporter, CSV (tous les champs). Dépose ensuite le fichier ici, sans l'ouvrir dans Excel.</p>
-        <p>Pour une première mise en place, importe d'abord le fichier de tes tickets, puis ceux des tickets liés.</p>
-        <input type="file" id="fichiers" accept=".csv,text/csv" multiple>
-        <label class="case"><input type="checkbox" id="import-tout"> Garder tous les tickets du fichier, sans filtrer</label>
-        <button type="button" id="lancer-import" class="principal">Importer</button>
-        <pre id="journal-import" class="journal" hidden></pre>
-      </div>
-      <div class="carte large-carte">
-        <h2>Requêtes Jira</h2>
-        <div id="requetes"></div>
-      </div>
-      <div class="carte large-carte">
-        <h2>Derniers imports</h2>
-        <table id="historique-imports"><tbody></tbody></table>
-      </div>
-    </section>
-
-    <!-- Fiche ticket -->
-    <aside id="fiche" hidden aria-label="Fiche du ticket">
-      <div id="fiche-contenu"></div>
-    </aside>
-    <div id="voile" hidden></div>
+  <div id="application" class="cadre" hidden>
+    <nav class="nav" id="nav" aria-label="Navigation principale"></nav>
+    <main class="centre" id="vue"></main>
   </div>
 
-  <p id="message-global" class="erreur centre-texte" role="alert" hidden></p>
+  <div id="voile" hidden></div>
+  <aside id="panneau" hidden aria-label="Détail"></aside>
+  <div id="bulle" role="status" hidden></div>
+  <p id="message-global" class="erreur" role="alert" hidden style="text-align:center;padding:2rem"></p>
 
   <script src="vendor/supabase.js"></script>
   <script type="module" src="js/app.js"></script>
