@@ -439,3 +439,5 @@ label.case { display: flex; align-items: center; gap: 6px; }
 .reglage { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--encre-douce); }
 .reglage input { width: 4.2rem; padding: 4px 8px; text-align: center; }
 @media (max-width: 600px) { .attente { grid-template-columns: minmax(0, 1fr) auto; } .attente .numevo { justify-self: start; } .attente .jira { display: none; } }
+
+.tickets-projet summary { font-size: 13.5px; color: var(--encre-douce); font-weight: 600; margin-bottom: 6px; }

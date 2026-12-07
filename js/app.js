@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=16';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=16';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=16';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=16';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=17';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=17';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=17';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=17';
 
-const VERSION = '16';
+const VERSION = '17';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -756,8 +756,8 @@ function cartesProjets() {
     return `<article class="carte chantier ${n(pr.nature)} cliquable" data-aller="projet/${pr.id}" tabindex="0">
       <span class="nature">${NATURES[pr.nature] || 'Projet'}${pr.sujet.code ? `<span class="cle">Jira ${n(pr.sujet.code)}</span>` : ''}</span>
       <h3>${n(pr.titre)}</h3>
-      ${maitres.map((t) => ligneTicket(t)).join('')}
-      ${pr.demandes.length ? `<div class="cles">Demandes liées ${pr.demandes.map((d) => puceNumevo(d, true)).join('')}</div>` : ''}
+      <div class="cles">${pr.demandes.length ? `${pr.demandes.length} demande${pr.demandes.length > 1 ? 's' : ''} ${pr.demandes.map((d) => puceNumevo(d, true)).join('')}` : `Aucune demande étiquetée ${n(pr.titre.toUpperCase())}`}</div>
+      ${maitres.length ? `<details class="tickets-projet"><summary>${maitres.length} ticket${maitres.length > 1 ? 's' : ''} du projet Jira</summary>${maitres.map((t) => ligneTicket(t)).join('')}</details>` : ''}
       ${taches.length ? `<div class="jauge"><i style="width:${Math.round((faites / taches.length) * 100)}%"></i></div>` : ''}
       <ul class="taches">${taches.sort((a, b) => (a.statut === 'fait') - (b.statut === 'fait')).map((t) => ligneTache(t)).join('')}</ul>
       ${formulaireTache(`data-sujet="${pr.id}"`)}
