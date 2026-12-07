@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=24';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=24';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=24';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=24';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=25';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=25';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=25';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=25';
 
-const VERSION = '24';
+const VERSION = '25';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -685,7 +685,7 @@ function vueTableau() {
   if (mode === 'etape') {
     const actives = etat.demandes.filter((d) => d.etape !== 'Abandonné');
     colonnes = ETAPES.map((etape, i) => {
-      const cartes = actives.filter((d) => d.etape === etape).sort((a, b) => estGelee(a) - estGelee(b) || String(b.derniereActivite || '').localeCompare(String(a.derniereActivite || '')));
+      const cartes = actives.filter((d) => d.etape === etape).sort((a, b) => Number(String(b.cle).split('-')[1] || 0) - Number(String(a.cle).split('-')[1] || 0));
       return `<section class="colonne t${i + 1}" data-etape="${n(etape)}">
         <header>${n(etape)}<span>${cartes.length}</span></header>
         ${cartes.map((d) => miniDemande(d, true)).join('')}
@@ -696,7 +696,7 @@ function vueTableau() {
     const actives = etat.demandes.filter((d) => !d.finie);
     const effectifs = inventaireGroupes(actives)[mode];
     const noms = [...effectifs.keys()].sort((a, b) => effectifs.get(b) - effectifs.get(a) || a.localeCompare(b, 'fr'));
-    const tri = (a, b) => estGelee(a) - estGelee(b) || b.rang - a.rang;
+    const tri = (a, b) => Number(String(b.cle).split('-')[1] || 0) - Number(String(a.cle).split('-')[1] || 0);
     const colonne = (nom, cartes, couleur) => `<section class="colonne" style="--t:${couleur}"><header>${n(libelleGroupe(mode, nom))}<span>${cartes.length}</span></header>${cartes.sort(tri).map((d) => miniDemande(d, false)).join('')}</section>`;
     const sans = actives.filter((d) => !d.groupes[mode].length);
     colonnes = noms.map((nom) => colonne(nom, actives.filter((d) => d.groupes[mode].includes(nom)), couleurGroupe(mode, nom))).join('')
