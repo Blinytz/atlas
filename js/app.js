@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=18';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=18';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=18';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=18';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=19';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=19';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=19';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=19';
 
-const VERSION = '18';
+const VERSION = '19';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -18,7 +18,7 @@ const etat = {
   annuler: null, noteASupprimer: null, noteEnEdition: null, vues: {}, vuesDepuis: 0, anneau: null, vientDeCocher: null, origine: null, recap: null,
 };
 
-const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj,attendu';
+const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj,attendu,relance';
 const NATURES = { projet: 'Projet', immersion: 'Immersion' };
 const FAMILLES = { filiale: 'Filiale', outil: 'Outil', etiquette: 'Étiquette' };
 
@@ -728,17 +728,21 @@ function interlocuteurs() {
   return [...parNom.entries()].map(([nom, sujets]) => ({ nom, sujets: sujets.sort((a, b) => b.attente.jours - a.attente.jours), due: sujets.some((x) => x.attente.due) }))
     .sort((a, b) => b.due - a.due || b.sujets.length - a.sujets.length || a.nom.localeCompare(b.nom, 'fr'));
 }
-/** Message de relance groupé : pour chaque sujet, le numéro, le contexte, ce qui est attendu et le lien Jira. */
+/** Message de relance groupé, en phrases : pour chaque sujet, le numéro, le paragraphe rédigé (contexte et question) et le lien Jira. */
 function messageRelance(nom, sujets) {
   const adresse = etat.reglages.jira_adresse || '';
-  const blocs = sujets.map(({ d, attente, porteur, direct }) => [
-    `${d.cle}, ${d.titre}`,
-    d.sujet.contexte_court ? `Contexte : ${d.sujet.contexte_court}` : '',
-    `En attente : ${(porteur && (porteur.attendu || porteur.action_objet)) || 'un retour de ta part'}${direct ? '' : ` (côté ${attente.qui})`}`,
-    adresse ? `${adresse}${d.cle}` : '',
-  ].filter(Boolean).join('\n'));
-  const intro = sujets.length > 1 ? `Je fais le point sur les ${sujets.length} sujets où j'attends un retour de ta part :` : 'Je reviens vers toi sur ce sujet :';
-  return `Bonjour ${nom.replace(/\s*\(.*\)$/, '')},\n\n${intro}\n\n${blocs.join('\n\n')}\n\nMerci d'avance.`;
+  const prenom = nom.replace(/\s*\(.*\)$/, '');
+  const titreCourt = (d) => d.titre.split(/ afin d[e']/)[0];
+  const blocs = sujets.map(({ d, porteur }) => {
+    const texte = (porteur && porteur.relance)
+      || [d.sujet.contexte_court, porteur && (porteur.attendu || porteur.action_objet) ? `J'aurais besoin de ceci : ${porteur.attendu || porteur.action_objet}` : ''].filter(Boolean).join(' ')
+      || 'Est-ce qu\'il y a du nouveau de ton côté ?';
+    return `Pour le ${d.cle} (${titreCourt(d)}) : ${texte}${adresse ? `\n${adresse}${d.cle}` : ''}`;
+  });
+  const intro = sujets.length > 1
+    ? `J'espère que tu vas bien ! Je fais un petit point sur les ${sujets.length} sujets où j'aurais besoin d'un retour, pour tout regrouper au même endroit.`
+    : 'J\'espère que tu vas bien ! Je reviens vers toi sur un sujet en cours.';
+  return `Salut ${prenom},\n\n${intro}\n\n${blocs.join('\n\n')}\n\nMerci beaucoup, et dis-moi si c'est plus simple qu'on en parle de vive voix.`;
 }
 function vueInterlocuteurs() {
   const liste = interlocuteurs();
