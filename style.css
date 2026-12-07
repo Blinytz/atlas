@@ -194,6 +194,9 @@ button.groupe:hover, .groupe.actif { background: var(--g); color: #fff; }
 .groupe.clair { background: color-mix(in srgb, var(--g) 40%, var(--terre)); color: var(--encre); }
 button.groupe.clair:hover, .groupe.clair.actif { background: var(--g); color: #1b1640; box-shadow: inset 0 0 0 2px var(--encre); }
 .groupe .lien-bouton { color: inherit; }
+.groupe.projet { background: var(--g); color: #fff; letter-spacing: .04em; }
+button.groupe.projet:hover, .groupe.projet.actif { box-shadow: inset 0 0 0 2px var(--encre); }
+.groupe.projet.suggestion { background: transparent; color: color-mix(in srgb, var(--g) 74%, var(--encre)); }
 .groupe small { font-weight: 500; opacity: .7; margin-left: 3px; }
 .groupe.suggestion { background: transparent; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--g) 45%, var(--terre)); }
 .avatar { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font: 700 11px "Outfit"; color: #1b1640; flex: none; background: var(--t, var(--creux)); }

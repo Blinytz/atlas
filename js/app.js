@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=15';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=15';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=15';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=15';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=16';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=16';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=16';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=16';
 
-const VERSION = '15';
+const VERSION = '16';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -331,7 +331,7 @@ function puceNumevo(d, lien = false) {
   return `<${balise} class="numevo" style="--cf:${c1};--cf2:${c2}" title="${n(titre)}">${n(prefixe)} <b>${n(numero)}</b></${lien ? 'a' : 'span'}>`;
 }
 // Couleurs des étiquettes : les plus courantes ont la leur, les autres en reçoivent une stable d'après leur nom
-const COULEURS_GROUPES = { m3: '#d6417f', aquarelle: '#4f9a2a', rep: '#e07a1f', resah: '#7a4fd0', bi: '#1098ad', web: '#2f6fd6', akeneo: '#a23fb5', mvp: '#d92b2b', bdt: '#8a1050', edi: '#7c8a1a' };
+const COULEURS_GROUPES = { m3: '#d6417f', aquarelle: '#4f9a2a', rep: '#e07a1f', resah: '#7a4fd0', bi: '#1098ad', web: '#2f6fd6', akeneo: '#a23fb5', mvp: '#d92b2b', bdt: '#8a1050', edi: '#7c8a1a', horizon: '#b45309', impulse: '#6d28d9' };
 const PALETTE_GROUPES = ['#d6417f', '#4f9a2a', '#e07a1f', '#7a4fd0', '#1098ad', '#2f6fd6', '#a23fb5', '#d92b2b', '#7c8a1a', '#b8860b'];
 function couleurGroupe(famille, nom) {
   if (famille === 'filiale') return COULEURS_FILIALES[nom] || 'var(--f-aucune)';
@@ -342,6 +342,12 @@ function couleurGroupe(famille, nom) {
   for (const c of cle) h = (h * 31 + c.charCodeAt(0)) % 9973;
   return PALETTE_GROUPES[h % PALETTE_GROUPES.length];
 }
+/** Une étiquette qui porte le nom d'un projet s'affiche en majuscules et en couleur pleine. */
+function estProjet(famille, nom) {
+  return famille === 'etiquette' && etat.projets.some((pr) => pr.nature === 'projet' && pr.titre.toLowerCase() === String(nom).toLowerCase());
+}
+const libelleGroupe = (famille, nom) => (estProjet(famille, nom) ? String(nom).toUpperCase() : nom);
+
 /** Une demande est gelée quand son NUMEVO est dans un état "non priorisé" (liste tenue dans les réglages). */
 function estGelee(d) {
   const etats = etat.reglages.etats_geles;
@@ -369,7 +375,7 @@ function pucesGroupes(d, filtres = [], familles = Object.keys(FAMILLES)) {
   for (const famille of familles) {
     for (const nom of d.groupes[famille]) {
       const actif = filtres.some((f) => f.famille === famille && f.nom === nom);
-      puces.push(`<button class="groupe ${actif ? 'actif' : ''}" style="--g:${couleurGroupe(famille, nom)}" data-action="groupe" data-famille="${famille}" data-nom="${n(nom)}" title="Voir toutes les demandes ${n(FAMILLES[famille].toLowerCase())} ${n(nom)}">${n(nom)}</button>`);
+      puces.push(`<button class="groupe ${estProjet(famille, nom) ? 'projet' : ''} ${actif ? 'actif' : ''}" style="--g:${couleurGroupe(famille, nom)}" data-action="groupe" data-famille="${famille}" data-nom="${n(nom)}" title="Voir toutes les demandes ${n(FAMILLES[famille].toLowerCase())} ${n(nom)}">${n(libelleGroupe(famille, nom))}</button>`);
     }
   }
   return puces.length ? `<div class="groupes">${puces.join('')}</div>` : '';
@@ -618,7 +624,7 @@ function vueDemandes() {
   const tous = inventaireGroupes(visibles);
   const restants = inventaireGroupes(liste);
   const estActif = (famille, nom) => filtres.some((f) => f.famille === famille && f.nom === nom);
-  const puce = (famille, nom, compte) => `<button class="groupe ${famille === 'etape' ? 'clair' : ''} ${estActif(famille, nom) ? 'actif' : ''}" style="--g:${couleurGroupe(famille, nom)}${compte || estActif(famille, nom) ? '' : ';opacity:.4'}" data-action="groupe" data-famille="${famille}" data-nom="${n(nom)}">${n(nom)}<small>${compte}</small></button>`;
+  const puce = (famille, nom, compte) => `<button class="groupe ${famille === 'etape' ? 'clair' : ''} ${estProjet(famille, nom) ? 'projet' : ''} ${estActif(famille, nom) ? 'actif' : ''}" style="--g:${couleurGroupe(famille, nom)}${compte || estActif(famille, nom) ? '' : ';opacity:.4'}" data-action="groupe" data-famille="${famille}" data-nom="${n(nom)}">${n(libelleGroupe(famille, nom))}<small>${compte}</small></button>`;
   const lignes = Object.entries(FAMILLES).map(([famille, libelle]) => {
     const noms = [...tous[famille].keys()].sort((a, b) => (tous[famille].get(b) - tous[famille].get(a)) || a.localeCompare(b, 'fr'));
     if (!noms.length) return '';
@@ -681,7 +687,7 @@ function vueTableau() {
     const effectifs = inventaireGroupes(actives)[mode];
     const noms = [...effectifs.keys()].sort((a, b) => effectifs.get(b) - effectifs.get(a) || a.localeCompare(b, 'fr'));
     const tri = (a, b) => estGelee(a) - estGelee(b) || b.rang - a.rang;
-    const colonne = (nom, cartes, couleur) => `<section class="colonne" style="--t:${couleur}"><header>${n(nom)}<span>${cartes.length}</span></header>${cartes.sort(tri).map((d) => miniDemande(d, false)).join('')}</section>`;
+    const colonne = (nom, cartes, couleur) => `<section class="colonne" style="--t:${couleur}"><header>${n(libelleGroupe(mode, nom))}<span>${cartes.length}</span></header>${cartes.sort(tri).map((d) => miniDemande(d, false)).join('')}</section>`;
     const sans = actives.filter((d) => !d.groupes[mode].length);
     colonnes = noms.map((nom) => colonne(nom, actives.filter((d) => d.groupes[mode].includes(nom)), couleurGroupe(mode, nom))).join('')
       + (sans.length ? colonne(SANS_GROUPE[mode], sans, 'var(--f-aucune)') : '');
@@ -1040,7 +1046,7 @@ async function panneauDemande(cle) {
   const manuelles = d.sujet.groupes || [];
   const autos = Object.keys(FAMILLES).flatMap((famille) => d.groupes[famille].map((nom) => {
     const retirable = famille === 'etiquette' && manuelles.includes(nom);
-    return `<span class="groupe" style="--g:${couleurGroupe(famille, nom)}"><button class="lien-bouton" style="text-decoration:none;font-weight:600" data-action="groupe" data-famille="${famille}" data-nom="${n(nom)}">${n(nom)}</button>${retirable ? ` <button class="lien-bouton" style="text-decoration:none" data-action="groupe-retirer" data-sujet="${d.id}" data-nom="${n(nom)}" aria-label="Retirer l'étiquette ${n(nom)}">×</button>` : ''}</span>`;
+    return `<span class="groupe ${estProjet(famille, nom) ? 'projet' : ''}" style="--g:${couleurGroupe(famille, nom)}"><button class="lien-bouton" style="text-decoration:none;font-weight:600" data-action="groupe" data-famille="${famille}" data-nom="${n(nom)}">${n(libelleGroupe(famille, nom))}</button>${retirable ? ` <button class="lien-bouton" style="text-decoration:none" data-action="groupe-retirer" data-sujet="${d.id}" data-nom="${n(nom)}" aria-label="Retirer l'étiquette ${n(nom)}">×</button>` : ''}</span>`;
   })).join('');
   const connues = new Map();
   for (const e of [...inventaireGroupes(etat.demandes).etiquette.keys(), ...etat.projets.map((pr) => pr.titre), ...etat.tickets.flatMap((t) => t.themes || [])]) if (!connues.has(e.toLowerCase())) connues.set(e.toLowerCase(), e);
@@ -1066,7 +1072,7 @@ async function panneauDemande(cle) {
       <div class="groupes">${autos}
 </div>
       <div class="groupes" style="margin-top:10px"><span class="doux" style="font-size:13px">Ajouter</span>
-        ${suggestions.map((e) => `<button class="groupe suggestion" style="--g:${couleurGroupe('etiquette', e)}" data-action="groupe-ajouter" data-sujet="${d.id}" data-nom="${n(e)}">+ ${n(e)}</button>`).join('')}
+        ${suggestions.map((e) => `<button class="groupe suggestion" style="--g:${couleurGroupe('etiquette', e)}" data-action="groupe-ajouter" data-sujet="${d.id}" data-nom="${n(e)}">+ ${n(libelleGroupe('etiquette', e))}</button>`).join('')}
         <form class="ajout-groupe" data-form="groupe" data-sujet="${d.id}"><input type="text" name="nom" placeholder="Autre étiquette" aria-label="Nouvelle étiquette" autocomplete="off" required><button class="bouton second petit" type="submit">Ajouter</button></form></div></div>
 
     <div class="section"><h3>Tickets</h3>
