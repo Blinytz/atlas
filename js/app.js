@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=19';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=19';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=19';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=19';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=20';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=20';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=20';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=20';
 
-const VERSION = '19';
+const VERSION = '20';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -731,18 +731,10 @@ function interlocuteurs() {
 /** Message de relance groupé, en phrases : pour chaque sujet, le numéro, le paragraphe rédigé (contexte et question) et le lien Jira. */
 function messageRelance(nom, sujets) {
   const adresse = etat.reglages.jira_adresse || '';
-  const prenom = nom.replace(/\s*\(.*\)$/, '');
-  const titreCourt = (d) => d.titre.split(/ afin d[e']/)[0];
-  const blocs = sujets.map(({ d, porteur }) => {
-    const texte = (porteur && porteur.relance)
-      || [d.sujet.contexte_court, porteur && (porteur.attendu || porteur.action_objet) ? `J'aurais besoin de ceci : ${porteur.attendu || porteur.action_objet}` : ''].filter(Boolean).join(' ')
-      || 'Est-ce qu\'il y a du nouveau de ton côté ?';
-    return `Pour le ${d.cle} (${titreCourt(d)}) : ${texte}${adresse ? `\n${adresse}${d.cle}` : ''}`;
-  });
-  const intro = sujets.length > 1
-    ? `J'espère que tu vas bien ! Je fais un petit point sur les ${sujets.length} sujets où j'aurais besoin d'un retour, pour tout regrouper au même endroit.`
-    : 'J\'espère que tu vas bien ! Je reviens vers toi sur un sujet en cours.';
-  return `Salut ${prenom},\n\n${intro}\n\n${blocs.join('\n\n')}\n\nMerci beaucoup, et dis-moi si c'est plus simple qu'on en parle de vive voix.`;
+  return sujets.map(({ d, porteur }) => {
+    const texte = (porteur && porteur.relance) || `Pour le ${d.cle}, est-ce qu'il y a du nouveau de ton côté ?`;
+    return `${texte}${adresse ? `\n${adresse}${d.cle}` : ''}`;
+  }).join('\n\n');
 }
 function vueInterlocuteurs() {
   const liste = interlocuteurs();
