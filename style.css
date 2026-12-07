@@ -356,6 +356,8 @@ details > summary { cursor: pointer; font-weight: 600; }
 .rang time.retard { color: #fff; }
 .rang.regul-rang { grid-template-columns: 124px minmax(0, 1fr) auto auto; }
 .rang.regul-rang .resume small { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 3px; }
+.rang.regul-rang .resume small.suggestions { flex-direction: column; gap: 3px; margin-top: 6px; white-space: normal; color: var(--encre); font-size: 13px; }
+.rang.regul-rang .resume small.suggestions .bouton { margin-left: 6px; }
 .info-recherche { color: var(--encre-douce); margin: 0 0 10px; }
 
 /* Import */

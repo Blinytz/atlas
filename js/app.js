@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=20';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=20';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=20';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=20';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=21';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=21';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=21';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=21';
 
-const VERSION = '20';
+const VERSION = '21';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -18,7 +18,7 @@ const etat = {
   annuler: null, noteASupprimer: null, noteEnEdition: null, vues: {}, vuesDepuis: 0, anneau: null, vientDeCocher: null, origine: null, recap: null,
 };
 
-const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj,attendu,relance';
+const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj,attendu,relance,criticite_proposee,criticite_motif';
 const NATURES = { projet: 'Projet', immersion: 'Immersion' };
 const FAMILLES = { filiale: 'Filiale', outil: 'Outil', etiquette: 'Étiquette' };
 
@@ -849,6 +849,23 @@ function ticketsFiltres() {
   });
 }
 
+/** Ce qu'il faut saisir pour régulariser un ticket : l'échéance de la prochaine action, la criticité du sujet, l'action proposée. */
+function suggestionsRegul(t, d, retard) {
+  const jour = aujourdhui();
+  const liste = [];
+  const prochaine = d ? prochaineAction(d.id) : null;
+  if (retard && prochaine && prochaine.echeance && prochaine.echeance >= jour) liste.push(`Échéance suggérée <b>${n(jourCourt(prochaine.echeance))}</b> (${n(prochaine.titre)})`);
+  if (t.criticite == null) {
+    const modele = d ? [d.numevo, ...d.amoa].find((x) => x && x.criticite != null) : null;
+    if (modele) liste.push(`Criticité suggérée <b>${modele.criticite}</b>, comme ${n(modele.cle)}`);
+    else if (t.criticite_proposee != null) liste.push(`Criticité suggérée <b>${t.criticite_proposee}</b>${t.criticite_motif ? `, ${n(t.criticite_motif)}` : ''}`);
+  }
+  if (d && etat.sansAction && etat.sansAction.has(t.cle) && d.sujet.action_proposee) {
+    liste.push(`Action suggérée <b>${n(d.sujet.action_proposee)}</b>${d.sujet.action_proposee_echeance ? `, pour le ${n(jourCourt(d.sujet.action_proposee_echeance))}` : ''} <button class="bouton petit" data-action="action-creer" data-sujet="${d.id}">Créer la tâche</button>`);
+  }
+  return liste;
+}
+
 function listeTickets() {
   const jour = aujourdhui();
   const tri = etat.triTickets;
@@ -866,9 +883,10 @@ function listeTickets() {
     if (enRegul) {
       const motifs = [retard ? `<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Échéance dépassée le ${dateCourte(t.echeance)}</span>` : '', t.criticite == null ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Criticité à donner</span>' : '', etat.sansAction && etat.sansAction.has(t.cle) ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Prochaine action à définir</span>' : ''].join('');
       const adresse = etat.reglages.jira_adresse ? n(etat.reglages.jira_adresse + encodeURIComponent(t.cle)) : '';
+      const suggestions = suggestionsRegul(t, d, retard).map((x) => `<span>${x}</span>`).join('');
       return `<div class="rang regul-rang" data-aller="ticket/${n(t.cle)}" tabindex="0">
         <span class="cle">${n(t.cle)}</span>
-        <span class="resume">${n(t.resume || '')}<small>${motifs}</small></span>
+        <span class="resume">${n(t.resume || '')}<small>${motifs}</small>${suggestions ? `<small class="suggestions">${suggestions}</small>` : ''}</span>
         <span class="masque-mobile">${pastilleEtape(e.etape, e.attente)}</span>
         ${adresse ? `<a class="bouton petit" href="${adresse}" target="_blank" rel="noopener noreferrer">Ouvrir dans Jira</a>` : ''}</div>`;
     }
@@ -1461,6 +1479,14 @@ document.addEventListener('click', (evenement) => {
       'tickets-effacer': () => { etat.filtresTickets = { portee: 'tous', projet: '', theme: '', ouverts: false }; etat.recherche = null; etat.texteRecherche = ''; etat.infoRecherche = ''; if (location.hash !== '#tickets') location.hash = '#tickets'; else dessinerFond(); },
       'importer': () => importer(action),
       'copier-reglage': async () => { await navigator.clipboard.writeText(etat.reglages[action.dataset.cle]); bulle('Requête copiée'); },
+      'action-creer': async () => {
+        const d = etat.demandes.find((x) => x.id === action.dataset.sujet);
+        if (!d || !d.sujet.action_proposee) return;
+        const creees = await verifier(base.from('atlas_taches').insert({ titre: d.sujet.action_proposee, sujet_id: d.id, echeance: d.sujet.action_proposee_echeance || null }).select(), 'Ajout de la tâche');
+        etat.taches.push(...creees);
+        redessiner();
+        bulle('Tâche créée');
+      },
       'relance-faite': () => {
         let cibles = [];
         if (action.dataset.nom) {
