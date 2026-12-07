@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=13';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=13';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=13';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=13';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=14';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=14';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=14';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=14';
 
-const VERSION = '13';
+const VERSION = '14';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -15,7 +15,7 @@ const etat = {
   texteRecherche: '', recherche: null, infoRecherche: '',
   triTickets: 'maj_jira', filtresTickets: { portee: 'miens', projet: '', theme: '', ouverts: true },
   demandesFinies: false, slotOuvert: null,
-  noteASupprimer: null, noteEnEdition: null, vues: {}, vuesDepuis: 0, anneau: null, vientDeCocher: null, origine: null, recap: null,
+  annuler: null, noteASupprimer: null, noteEnEdition: null, vues: {}, vuesDepuis: 0, anneau: null, vientDeCocher: null, origine: null, recap: null,
 };
 
 const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj';
@@ -47,13 +47,22 @@ function signaler(message) {
   zone.hidden = !message;
 }
 let minuterieBulle = null;
-function bulle(message, erreur = false) {
+/** Message bref en bas d'écran. Avec "annuler", il propose de revenir sur l'action pendant quelques secondes. */
+function bulle(message, erreur = false, annuler = null) {
   const zone = $('#bulle');
   zone.textContent = message;
+  etat.annuler = annuler;
+  if (annuler) {
+    const bouton = document.createElement('button');
+    bouton.className = 'bouton petit';
+    bouton.dataset.action = 'annuler';
+    bouton.textContent = 'Annuler';
+    zone.append(' ', bouton);
+  }
   zone.className = erreur ? 'erreur-bulle' : '';
   zone.hidden = false;
   clearTimeout(minuterieBulle);
-  minuterieBulle = setTimeout(() => { zone.hidden = true; }, erreur ? 7000 : 2200);
+  minuterieBulle = setTimeout(() => { zone.hidden = true; etat.annuler = null; }, annuler ? 9000 : (erreur ? 7000 : 2200));
 }
 async function verifier(promesse, contexte) {
   const { data, error } = await promesse;
@@ -1278,9 +1287,15 @@ document.addEventListener('click', (evenement) => {
       'contrat-laisser': () => tache && majTache(id, { contrat: false }),
       'tache-jour': () => tache && majTache(id, { jour_prevu: tache.jour_prevu === aujourdhui() ? null : aujourdhui() }),
       'tache-supprimer': async () => {
+        if (!tache) return;
         await verifier(base.from('atlas_taches').delete().eq('id', id), 'Suppression de la tâche');
         etat.taches = etat.taches.filter((t) => t.id !== id);
         redessiner();
+        bulle('Tâche supprimée', false, async () => {
+          const remises = await verifier(base.from('atlas_taches').insert({ ...tache }).select(), 'Rétablissement de la tâche');
+          etat.taches.push(...remises);
+          redessiner();
+        });
       },
       'contrat-retirer': () => majTache(id, { contrat: false }),
       'contrat-nouveau': () => { etat.slotOuvert = Number(action.dataset.slot); dessinerFond(); const champ = document.querySelector('.pari.libre input'); if (champ) champ.focus(); },
@@ -1295,14 +1310,25 @@ document.addEventListener('click', (evenement) => {
       },
       'deconnexion': async () => { await base.auth.signOut(); location.hash = ''; location.reload(); },
       'fermer': () => fermerPanneau(),
+      'annuler': async () => {
+        const retablir = etat.annuler;
+        etat.annuler = null;
+        clearTimeout(minuterieBulle);
+        $('#bulle').hidden = true;
+        if (retablir) { await retablir(); bulle('Suppression annulée'); }
+      },
       'note-modifier': () => { etat.noteEnEdition = id; etat.noteASupprimer = null; router(); },
       'note-annuler': () => { etat.noteEnEdition = null; router(); },
       'note-supprimer': async () => {
         if (etat.noteASupprimer !== id) { etat.noteASupprimer = id; router(); return; }
+        const [note] = await verifier(base.from('atlas_notes').select('id,ticket_cle,sujet_id,date_note,auteur,provenance,texte,empreinte').eq('id', id), 'Lecture de la note');
         await verifier(base.from('atlas_notes').delete().eq('id', id).neq('provenance', 'jira'), 'Suppression de la note');
         etat.noteASupprimer = null;
-        bulle('Note supprimée');
         router();
+        bulle('Note supprimée', false, note ? async () => {
+          await verifier(base.from('atlas_notes').insert(note), 'Rétablissement de la note');
+          router();
+        } : null);
       },
       'tickets-effacer': () => { etat.filtresTickets = { portee: 'tous', projet: '', theme: '', ouverts: false }; etat.recherche = null; etat.texteRecherche = ''; etat.infoRecherche = ''; if (location.hash !== '#tickets') location.hash = '#tickets'; else dessinerFond(); },
       'importer': () => importer(action),

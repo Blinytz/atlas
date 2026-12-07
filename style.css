@@ -377,6 +377,7 @@ label.case { display: flex; align-items: center; gap: 6px; }
 .legende i { width: 22px; height: 12px; border-radius: 4px; display: inline-block; }
 
 #bulle { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--encre); color: var(--mer); padding: 10px 18px; border-radius: 99px; font-weight: 600; z-index: 30; box-shadow: var(--ombre-haute); animation: monte .2s; max-width: 90vw; }
+#bulle .bouton { margin-left: 10px; background: var(--mer); color: var(--encre); border-color: var(--mer); }
 #bulle.erreur-bulle { background: var(--retard); color: #fff; }
 @keyframes monte { from { transform: translate(-50%, 12px); opacity: 0; } }
 
