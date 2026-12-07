@@ -452,3 +452,10 @@ label.case { display: flex; align-items: center; gap: 6px; }
 .raison b { font-weight: 600; font-size: 14px; }
 .raison small { font-size: 13.5px; line-height: 1.4; }
 .raison a.groupe { text-decoration: none; }
+
+/* Avancement destiné au métier */
+.avancement-metier { border-left: 5px solid var(--or, #f4c64f); }
+.avancement-metier h3 { font-size: 13px; font-weight: 700; color: var(--encre-douce); margin-bottom: 6px; }
+.avancement-metier p { margin: 0 0 12px; font-size: 15.5px; line-height: 1.5; max-width: 70ch; }
+.puces-pretes { display: flex; flex-wrap: wrap; gap: 6px; }
+.requete .boutons { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=25';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=25';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=25';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=25';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=26';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=26';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=26';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=26';
 
-const VERSION = '25';
+const VERSION = '26';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -244,6 +244,7 @@ async function charger() {
   etat.liaisons = liaisons;
   etat.taches = taches;
   etat.recents = recents;
+  if (etat.sauvegardeLe === undefined) { etat.sauvegardeLe = null; sauvegardeHebdo(); }
   construire();
 }
 
@@ -282,14 +283,29 @@ function aRegulariser() {
     sansCriticite: miens.filter((t) => t.criticite == null),
     // Toute demande non terminée doit avoir une prochaine action : sinon son NUMEVO est à régulariser
     sansAction: etat.demandes.filter((d) => !d.finie && d.numevo && !etat.taches.some((t) => t.sujet_id === d.id && t.statut !== 'fait')).map((d) => d.numevo),
+    // Le NUMEVO est resté à une étape antérieure à celle du sujet : son statut Jira est à corriger
+    statuts: etat.demandes.filter((d) => statutSuggere(d)).map((d) => d.numevo),
   };
+}
+/** Statut Jira à donner au NUMEVO quand le sujet a avancé plus loin que lui (d'après ses AMOA, ses tickets techniques ou un placement à la main). */
+function statutSuggere(d) {
+  if (!d.numevo || d.finie || estGelee(d) || !ticketOuvert(d.numevo, etat.etats)) return null;
+  const rangNumevo = rangEtape(etapeTicket(d.numevo, etat.etats).etape);
+  if (!rangNumevo || d.rang + 1 <= rangNumevo) return null;
+  // L'état Jira le plus utilisé sur les NUMEVO pour cette étape, à défaut le premier de la table de correspondance
+  const usages = new Map();
+  for (const t of etat.tickets) if (t.projet === 'NUMEVO' && etapeTicket(t, etat.etats).etape === d.etape && !t.etape_deduite) usages.set(t.etat_jira, (usages.get(t.etat_jira) || 0) + 1);
+  const etatJira = [...usages.entries()].sort((a, b) => b[1] - a[1]).map((x) => x[0])[0] || [...etat.etats.entries()].filter(([, e]) => e.etape === d.etape).map(([nom]) => nom)[0];
+  if (!etatJira) return null;
+  const moteur = d.origineEtape === 'main' ? null : [...d.amoa, ...d.techniques.filter((t) => ticketOuvert(t, etat.etats))].find((t) => etapeTicket(t, etat.etats).etape === d.etape);
+  return { etat: etatJira, etape: d.etape, motif: d.origineEtape === 'main' ? 'sujet placé à la main' : (moteur ? `${moteur.cle} est en « ${moteur.etat_jira} »` : '') };
 }
 
 // ---------- Éléments communs ----------
 
 function afficherNav(actif) {
   const r = aRegulariser();
-  const total = new Set([...r.retards, ...r.sansCriticite, ...r.sansAction].map((t) => t.cle)).size;
+  const total = new Set([...r.retards, ...r.sansCriticite, ...r.sansAction, ...r.statuts].map((t) => t.cle)).size;
   const onglet = (hash, nom) => `<a class="entree ${actif === hash ? 'ici' : ''}" href="#${hash}"><span class="nom">${nom}</span></a>`;
   $('#nav').innerHTML = `
     <a class="logo" href="#aujourdhui"><svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><circle cx="14" cy="14" r="12.5" stroke="currentColor" stroke-width="2"/><path d="M18.8 9.2 15.6 15.6 9.2 18.8 12.4 12.4z" fill="#f4c64f" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Atlas</a>
@@ -480,6 +496,7 @@ function ligneTache(t, { contexte = false } = {}) {
     <span class="nom">${n(t.titre)}${chip}</span>
     <span class="outils">
       ${faite ? '' : `<button class="bouton second petit" data-action="tache-jour" data-id="${t.id}">${prevue ? 'Plus tard' : 'Aujourd\'hui'}</button>`}
+      ${!faite && t.echeance && t.echeance <= jour ? `<button class="bouton second petit" data-action="tache-reporter" data-id="${t.id}" data-report="semaine">+1 semaine</button><button class="bouton second petit" data-action="tache-reporter" data-id="${t.id}" data-report="lundi">Lundi</button>` : ''}
       <input type="date" class="date-tache" data-echeance="${t.id}" value="${n(t.echeance || '')}" aria-label="Échéance de la tâche" title="Échéance">
       <button class="bouton second petit" data-action="tache-supprimer" data-id="${t.id}" aria-label="Supprimer la tâche">×</button>
     </span>
@@ -592,9 +609,10 @@ function vueAujourdhui() {
       </div>
       <aside class="cote">
         <section class="carte bloc"><h2>Ça a bougé</h2><div class="fil">${fil || '<p class="doux" style="margin:0">Rien de neuf sur tes demandes depuis dix jours.</p>'}</div></section>
-        ${r.retards.length + r.sansCriticite.length + r.sansAction.length ? `<section class="carte bloc regul"><h2>À régulariser</h2>
-          <ul><li><b>${r.retards.length}</b>échéance${r.retards.length > 1 ? 's' : ''} dépassée${r.retards.length > 1 ? 's' : ''}</li><li><b>${r.sansCriticite.length}</b>criticité${r.sansCriticite.length > 1 ? 's' : ''} à donner</li>${r.sansAction.length ? `<li><b>${r.sansAction.length}</b>demande${r.sansAction.length > 1 ? 's' : ''} sans prochaine action</li>` : ''}</ul>
+        ${r.retards.length + r.sansCriticite.length + r.sansAction.length + r.statuts.length ? `<section class="carte bloc regul"><h2>À régulariser</h2>
+          <ul><li><b>${r.retards.length}</b>échéance${r.retards.length > 1 ? 's' : ''} dépassée${r.retards.length > 1 ? 's' : ''}</li><li><b>${r.sansCriticite.length}</b>criticité${r.sansCriticite.length > 1 ? 's' : ''} à donner</li>${r.sansAction.length ? `<li><b>${r.sansAction.length}</b>demande${r.sansAction.length > 1 ? 's' : ''} sans prochaine action</li>` : ''}${r.statuts.length ? `<li><b>${r.statuts.length}</b>statut${r.statuts.length > 1 ? 's' : ''} Jira à corriger</li>` : ''}</ul>
           <a class="bouton" href="#tickets/regul">Voir la liste</a></section>` : ''}
+        ${((prets) => (prets.length ? `<section class="carte bloc"><h2>Avancements à envoyer</h2><div class="puces-pretes">${prets.map((d) => puceNumevo(d, true)).join('')}</div></section>` : ''))(etat.demandes.filter((d) => d.sujet.avancement_metier && !d.finie).sort((a, b) => Number(b.cle.split('-')[1]) - Number(a.cle.split('-')[1])))}
         <section class="carte bloc"><h2>Cette semaine</h2>
           <div class="semaine">${parJour.map((v) => `<i class="${v ? '' : 'vide'}" style="height:${Math.max(8, Math.round((v / max) * 100))}%"></i>`).join('')}</div>
           <small>${totalSemaine} tâche${totalSemaine > 1 ? 's' : ''} bouclée${totalSemaine > 1 ? 's' : ''} depuis lundi.${engages.length ? ` Engagements tenus : ${engagesTenus} sur ${engages.length}.` : ''}</small></section>
@@ -834,7 +852,8 @@ function ticketsFiltres() {
   let regul = null;
   if (f.portee === 'regul') {
     const r = aRegulariser();
-    regul = new Set([...r.retards, ...r.sansCriticite, ...r.sansAction].map((t) => t.cle));
+    regul = new Set([...r.retards, ...r.sansCriticite, ...r.sansAction, ...r.statuts].map((t) => t.cle));
+    etat.statuts = new Set(r.statuts.map((t) => t.cle));
     etat.sansAction = new Set(r.sansAction.map((t) => t.cle));
   }
   return etat.tickets.filter((t) => {
@@ -863,6 +882,8 @@ function suggestionsRegul(t, d, retard) {
   if (d && etat.sansAction && etat.sansAction.has(t.cle) && d.sujet.action_proposee) {
     liste.push(`Action suggérée <b>${n(d.sujet.action_proposee)}</b>${d.sujet.action_proposee_echeance ? `, pour le ${n(jourCourt(d.sujet.action_proposee_echeance))}` : ''} <button class="bouton petit" data-action="action-creer" data-sujet="${d.id}">Créer la tâche</button>`);
   }
+  const statut = d && etat.statuts && etat.statuts.has(t.cle) ? statutSuggere(d) : null;
+  if (statut) liste.push(`Statut suggéré <b>${n(statut.etat)}</b>${statut.motif ? ` (${n(statut.motif)})` : ''}`);
   return liste;
 }
 
@@ -881,7 +902,7 @@ function listeTickets() {
     const retard = t.echeance && t.echeance < jour && ticketOuvert(t, etat.etats);
     const trouve = etat.recherche ? `Trouvé dans : ${[...etat.recherche.get(t.cle)].join(', ')}` : [t.responsable, t.criticite != null ? `criticité ${t.criticite}` : (etat.filtresTickets.portee === 'regul' ? 'sans criticité' : '')].filter(Boolean).join(', ');
     if (enRegul) {
-      const motifs = [retard ? `<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Échéance dépassée le ${dateCourte(t.echeance)}</span>` : '', t.criticite == null ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Criticité à donner</span>' : '', etat.sansAction && etat.sansAction.has(t.cle) ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Prochaine action à définir</span>' : ''].join('');
+      const motifs = [retard ? `<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Échéance dépassée le ${dateCourte(t.echeance)}</span>` : '', t.criticite == null ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Criticité à donner</span>' : '', etat.sansAction && etat.sansAction.has(t.cle) ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Prochaine action à définir</span>' : '', etat.statuts && etat.statuts.has(t.cle) ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Statut Jira à corriger</span>' : ''].join('');
       const adresse = etat.reglages.jira_adresse ? n(etat.reglages.jira_adresse + encodeURIComponent(t.cle)) : '';
       const suggestions = suggestionsRegul(t, d, retard).map((x) => `<span>${x}</span>`).join('');
       return `<div class="rang regul-rang" data-aller="ticket/${n(t.cle)}" tabindex="0">
@@ -1021,6 +1042,14 @@ function blocResume(sujet, derniereActivite = null) {
     ${sujet.synthese_maj ? `<small class="${perime ? 'perime' : 'doux'}">Résumé rédigé par Claude le ${dateCourte(sujet.synthese_maj)}${perime ? `. Le sujet a bougé depuis (${n(ilYA(derniereActivite))}) : résumé à rafraîchir` : ''}</small>` : ''}</div>`;
 }
 
+/** Point d'avancement rédigé pour le métier, à coller dans le NUMEVO. */
+function blocAvancementMetier(d) {
+  if (!d.sujet.avancement_metier || d.finie) return '';
+  return `<div class="section carte avancement-metier"><h3>Avancement à envoyer au métier</h3>
+    <p>${n(d.sujet.avancement_metier)}</p>
+    <div class="boutons"><button class="bouton" data-action="avancement-copier" data-sujet="${d.id}">Copier</button><button class="bouton second" data-action="avancement-envoye" data-sujet="${d.id}">Envoyé</button>${lienJira(d.cle, 'Ouvrir dans Jira')}</div></div>`;
+}
+
 /** Mes notes (propres à Atlas, supprimables) et les commentaires Jira (lecture seule) sont deux blocs distincts. */
 function blocNotes(notes, cibleNote) {
   const miennes = notes.filter((x) => x.provenance !== 'jira');
@@ -1083,6 +1112,7 @@ async function panneauDemande(cle) {
 
     <div class="fiche"><div>
     ${blocResume(d.sujet, d.derniereActivite)}
+    ${blocAvancementMetier(d)}
     ${[d.numevo, ...d.amoa].filter((t) => t && t.action_type).map((t) => `<div class="section">${carteAction(t, true)}</div>`).join('')}
     <div class="section carte">
       ${route(d)}
@@ -1166,8 +1196,11 @@ async function panneauTicket(cle) {
 
 function vueImport() {
   const libelles = { jql_hebdo: 'Chaque semaine (tout ce qui a bougé en 7 jours)', jql_init: 'Mise en place (tes tickets ouverts)' };
-  const requetes = Object.entries(libelles).filter(([cle]) => etat.reglages[cle]).map(([cle, libelle]) => `
-    <div class="requete"><strong>${libelle}</strong><code>${n(etat.reglages[cle])}</code><button type="button" class="bouton second petit" data-action="copier-reglage" data-cle="${cle}">Copier</button></div>`).join('');
+  // Toute requête enregistrée dans les réglages (clé commençant par jql_) apparaît ici, avec son export direct
+  const cles = Object.keys(etat.reglages).filter((cle) => cle.startsWith('jql_') && etat.reglages[cle]).sort((a, b) => (a in libelles ? 0 : 1) - (b in libelles ? 0 : 1) || a.localeCompare(b));
+  const requetes = cles.map((cle) => `
+    <div class="requete"><strong>${n(libelles[cle] || cle.slice(4).replace(/_/g, ' '))}</strong><code>${n(etat.reglages[cle])}</code>
+      <div class="boutons">${adresseExport(etat.reglages[cle]) ? `<a class="bouton petit" href="${n(adresseExport(etat.reglages[cle]))}" target="_blank" rel="noopener noreferrer">Télécharger l'export</a>` : ''}<button type="button" class="bouton second petit" data-action="copier-reglage" data-cle="${cle}">Copier</button></div></div>`).join('');
   return `${entete('Importer Jira')}
     <div id="recap-import">${recapImport()}</div>
     <div class="pile">
@@ -1178,8 +1211,27 @@ function vueImport() {
         <button type="button" class="bouton" data-action="importer">Importer</button>
         <pre id="journal-import" class="journal" hidden></pre></div>
       <div class="carte"><h2>Requêtes Jira</h2>${requetes}</div>
+      <div class="carte"><h2>Sauvegarde</h2>
+        <p class="doux">${etat.sauvegardeLe ? `Dernière le ${dateCourte(etat.sauvegardeLe)}` : 'Aucune pour le moment'}</p>
+        <button type="button" class="bouton second" data-action="sauvegarde-telecharger">Télécharger une sauvegarde</button></div>
       <div class="carte"><h2>Derniers imports</h2><table class="historique" id="historique-imports"><tbody><tr><td class="doux">Chargement</td></tr></tbody></table></div>
     </div>`;
+}
+/** Adresse qui renvoie directement le CSV Jira (tous les champs) d'une requête. Le réglage jira_export permet un autre modèle, avec {jql}. */
+function adresseExport(jql) {
+  const modele = etat.reglages.jira_export || (etat.reglages.jira_adresse ? `${etat.reglages.jira_adresse.replace(/browse\/?$/, '')}sr/jira.issueviews:searchrequest-csv-all-fields/temp/SearchRequest.csv?jqlQuery={jql}` : '');
+  return modele ? modele.replace('{jql}', encodeURIComponent(jql)) : '';
+}
+/** Une sauvegarde complète de la base est prise chaque semaine, à l'ouverture d'Atlas. Elle ne doit jamais bloquer l'application. */
+async function sauvegardeHebdo() {
+  try {
+    const lignes = await verifier(base.from('atlas_sauvegardes').select('cree_le').order('cree_le', { ascending: false }).limit(1), 'Lecture des sauvegardes');
+    etat.sauvegardeLe = lignes[0] ? lignes[0].cree_le : null;
+    if (!etat.sauvegardeLe || Date.now() - Date.parse(etat.sauvegardeLe) > 7 * 86400000) {
+      await verifier(base.rpc('atlas_sauvegarder'), 'Sauvegarde');
+      etat.sauvegardeLe = new Date().toISOString();
+    }
+  } catch (e) { /* sans effet sur le reste */ }
 }
 /** Ce que le dernier import a changé : demandes qui ont avancé, livrées, nouvelles. */
 function recapImport() {
@@ -1431,6 +1483,14 @@ document.addEventListener('click', (evenement) => {
         return majTache(id, { jour_prevu: aujourdhui() });
       },
       'contrat-laisser': () => tache && majTache(id, { contrat: false }),
+      'tache-reporter': () => {
+        if (!tache) return null;
+        const avant = tache.echeance;
+        const d = new Date();
+        d.setDate(d.getDate() + (action.dataset.report === 'lundi' ? ((8 - d.getDay()) % 7 || 7) : 7));
+        const cible = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        return majTache(id, { echeance: cible }).then(() => bulle(`Reportée au ${jourCourt(cible)}`, false, () => majTache(id, { echeance: avant })));
+      },
       'tache-jour': () => tache && majTache(id, { jour_prevu: tache.jour_prevu === aujourdhui() ? null : aujourdhui() }),
       'tache-supprimer': async () => {
         if (!tache) return;
@@ -1486,6 +1546,32 @@ document.addEventListener('click', (evenement) => {
         etat.taches.push(...creees);
         redessiner();
         bulle('Tâche créée');
+      },
+      'avancement-copier': async () => {
+        const d = etat.demandes.find((x) => x.id === action.dataset.sujet);
+        if (!d) return;
+        await navigator.clipboard.writeText(d.sujet.avancement_metier || '');
+        bulle('Avancement copié');
+      },
+      'avancement-envoye': async () => {
+        const d = etat.demandes.find((x) => x.id === action.dataset.sujet);
+        if (!d) return;
+        const avant = { avancement_metier: d.sujet.avancement_metier, avancement_metier_maj: d.sujet.avancement_metier_maj || null };
+        await majSujet(d.id, { avancement_metier: null });
+        bulle('Avancement retiré', false, () => majSujet(d.id, avant));
+      },
+      'sauvegarde-telecharger': async () => {
+        await verifier(base.rpc('atlas_sauvegarder'), 'Sauvegarde');
+        const lignes = await verifier(base.from('atlas_sauvegardes').select('cree_le,contenu').order('cree_le', { ascending: false }).limit(1), 'Lecture de la sauvegarde');
+        if (!lignes.length) return;
+        etat.sauvegardeLe = lignes[0].cree_le;
+        const lien = document.createElement('a');
+        lien.href = URL.createObjectURL(new Blob([JSON.stringify(lignes[0].contenu)], { type: 'application/json' }));
+        lien.download = `atlas-sauvegarde-${aujourdhui()}.json`;
+        lien.click();
+        URL.revokeObjectURL(lien.href);
+        redessiner();
+        bulle('Sauvegarde téléchargée');
       },
       'relance-faite': () => {
         let cibles = [];
