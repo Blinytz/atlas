@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=11';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=11';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=11';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=11';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=12';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=12';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=12';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=12';
 
-const VERSION = '11';
+const VERSION = '12';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -245,6 +245,8 @@ function aRegulariser() {
   return {
     retards: miens.filter((t) => t.echeance && t.echeance < jour),
     sansCriticite: miens.filter((t) => t.criticite == null),
+    // Toute demande non terminée doit avoir une prochaine action : sinon son NUMEVO est à régulariser
+    sansAction: etat.demandes.filter((d) => !d.finie && d.numevo && !etat.taches.some((t) => t.sujet_id === d.id && t.statut !== 'fait')).map((d) => d.numevo),
   };
 }
 
@@ -252,7 +254,7 @@ function aRegulariser() {
 
 function afficherNav(actif) {
   const r = aRegulariser();
-  const total = new Set([...r.retards, ...r.sansCriticite].map((t) => t.cle)).size;
+  const total = new Set([...r.retards, ...r.sansCriticite, ...r.sansAction].map((t) => t.cle)).size;
   const onglet = (hash, nom) => `<a class="entree ${actif === hash ? 'ici' : ''}" href="#${hash}"><span class="nom">${nom}</span></a>`;
   $('#nav').innerHTML = `
     <a class="logo" href="#aujourdhui"><svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><circle cx="14" cy="14" r="12.5" stroke="currentColor" stroke-width="2"/><path d="M18.8 9.2 15.6 15.6 9.2 18.8 12.4 12.4z" fill="#f4c64f" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Atlas</a>
@@ -358,7 +360,7 @@ function etiquetteEcheance(echeance, retard) {
 }
 function blocProchaine(sujetId) {
   const p = prochaineAction(sujetId);
-  if (!p) return '<div class="prochaine aucune"><small>Prochaine action</small><span>Aucune pour l\'instant</span></div>';
+  if (!p) return '<div class="prochaine aucune"><small>Prochaine action</small><span>À définir</span></div>';
   return `<div class="prochaine ${p.retard ? 'retard' : ''}"><small>Prochaine action${p.autres ? `, puis ${p.autres} autre${p.autres > 1 ? 's' : ''}` : ''}</small><span>${n(p.titre)}</span>${etiquetteEcheance(p.echeance, p.retard)}</div>`;
 }
 
@@ -523,8 +525,8 @@ function vueAujourdhui() {
       </div>
       <aside class="cote">
         <section class="carte bloc"><h2>Ça a bougé</h2><div class="fil">${fil || '<p class="doux" style="margin:0">Rien de neuf sur tes demandes depuis dix jours.</p>'}</div></section>
-        ${r.retards.length + r.sansCriticite.length ? `<section class="carte bloc regul"><h2>À régulariser</h2>
-          <ul><li><b>${r.retards.length}</b>échéance${r.retards.length > 1 ? 's' : ''} dépassée${r.retards.length > 1 ? 's' : ''}</li><li><b>${r.sansCriticite.length}</b>criticité${r.sansCriticite.length > 1 ? 's' : ''} à donner</li></ul>
+        ${r.retards.length + r.sansCriticite.length + r.sansAction.length ? `<section class="carte bloc regul"><h2>À régulariser</h2>
+          <ul><li><b>${r.retards.length}</b>échéance${r.retards.length > 1 ? 's' : ''} dépassée${r.retards.length > 1 ? 's' : ''}</li><li><b>${r.sansCriticite.length}</b>criticité${r.sansCriticite.length > 1 ? 's' : ''} à donner</li>${r.sansAction.length ? `<li><b>${r.sansAction.length}</b>demande${r.sansAction.length > 1 ? 's' : ''} sans prochaine action</li>` : ''}</ul>
           <a class="bouton" href="#tickets/regul">Voir la liste</a></section>` : ''}
         <section class="carte bloc"><h2>Cette semaine</h2>
           <div class="semaine">${parJour.map((v) => `<i class="${v ? '' : 'vide'}" style="height:${Math.max(8, Math.round((v / max) * 100))}%"></i>`).join('')}</div>
@@ -721,7 +723,8 @@ function ticketsFiltres() {
   let regul = null;
   if (f.portee === 'regul') {
     const r = aRegulariser();
-    regul = new Set([...r.retards, ...r.sansCriticite].map((t) => t.cle));
+    regul = new Set([...r.retards, ...r.sansCriticite, ...r.sansAction].map((t) => t.cle));
+    etat.sansAction = new Set(r.sansAction.map((t) => t.cle));
   }
   return etat.tickets.filter((t) => {
     if (etat.recherche && !etat.recherche.has(t.cle)) return false;
@@ -750,7 +753,7 @@ function listeTickets() {
     const retard = t.echeance && t.echeance < jour && ticketOuvert(t, etat.etats);
     const trouve = etat.recherche ? `Trouvé dans : ${[...etat.recherche.get(t.cle)].join(', ')}` : [t.responsable, t.criticite != null ? `criticité ${t.criticite}` : (etat.filtresTickets.portee === 'regul' ? 'sans criticité' : '')].filter(Boolean).join(', ');
     if (enRegul) {
-      const motifs = [retard ? `<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Échéance dépassée le ${dateCourte(t.echeance)}</span>` : '', t.criticite == null ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Criticité à donner</span>' : ''].join('');
+      const motifs = [retard ? `<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Échéance dépassée le ${dateCourte(t.echeance)}</span>` : '', t.criticite == null ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Criticité à donner</span>' : '', etat.sansAction && etat.sansAction.has(t.cle) ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Prochaine action à définir</span>' : ''].join('');
       const adresse = etat.reglages.jira_adresse ? n(etat.reglages.jira_adresse + encodeURIComponent(t.cle)) : '';
       return `<div class="rang regul-rang" data-aller="ticket/${n(t.cle)}" tabindex="0">
         <span class="cle">${n(t.cle)}</span>
@@ -878,14 +881,15 @@ function ouvrirPanneau(html) {
 }
 
 /** Résumé rédigé par Claude : le sujet, où on en est, ce qui vient ou qui est attendu. */
-function blocResume(sujet) {
+function blocResume(sujet, derniereActivite = null) {
+  const perime = Boolean(sujet.synthese_maj && derniereActivite && Date.parse(derniereActivite) > Date.parse(sujet.synthese_maj));
   const lignes = String(sujet.a_venir || '').split('\n').map((l) => l.replace(/^[-•]\s*/, '').trim()).filter(Boolean);
   if (!sujet.synthese && !sujet.avancement && !lignes.length) return '<div class="section carte resume-ia"><div><h3>Résumé</h3><p class="doux">Pas encore rédigé.</p></div></div>';
   return `<div class="section carte resume-ia">
     ${sujet.synthese ? `<div><h3>Le sujet</h3><p>${n(sujet.synthese)}</p></div>` : ''}
     ${sujet.avancement ? `<div><h3>Où on en est</h3><p>${n(sujet.avancement)}</p></div>` : ''}
     ${lignes.length ? `<div><h3>À venir ou en attente</h3><ul>${lignes.map((l) => `<li>${n(l)}</li>`).join('')}</ul></div>` : ''}
-    ${sujet.synthese_maj ? `<small class="doux">Résumé rédigé par Claude le ${dateCourte(sujet.synthese_maj)}</small>` : ''}</div>`;
+    ${sujet.synthese_maj ? `<small class="${perime ? 'perime' : 'doux'}">Résumé rédigé par Claude le ${dateCourte(sujet.synthese_maj)}${perime ? `. Le sujet a bougé depuis (${n(ilYA(derniereActivite))}) : résumé à rafraîchir` : ''}</small>` : ''}</div>`;
 }
 
 /** Mes notes (propres à Atlas, supprimables) et les commentaires Jira (lecture seule) sont deux blocs distincts. */
@@ -949,7 +953,7 @@ async function panneauDemande(cle) {
       <button class="bouton second" data-action="fermer">Fermer</button></div>
 
     <div class="fiche"><div>
-    ${blocResume(d.sujet)}
+    ${blocResume(d.sujet, d.derniereActivite)}
     <div class="section carte">
       ${route(d)}
       <div class="etape" style="margin-top:8px"><b class="teinte t${d.rang + 1}">${n(d.etape)}</b>

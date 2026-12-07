@@ -179,7 +179,9 @@ a.numevo:hover { background: color-mix(in srgb, var(--n1) 26%, var(--terre)); }
 .prochaine small { grid-column: 1 / -1; font-size: 11.5px; font-weight: 600; color: var(--encre-douce); }
 .prochaine span { font-weight: 600; font-size: 14.5px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .prochaine.aucune { background: none; box-shadow: inset 0 0 0 1.5px var(--trait); }
-.prochaine.aucune span { font-weight: 400; color: var(--encre-douce); }
+.prochaine.aucune { box-shadow: inset 0 0 0 1.5px var(--retard); }
+.prochaine.aucune span { font-weight: 600; color: var(--retard); }
+.resume-ia small.perime { color: var(--retard); font-weight: 600; }
 .prochaine.retard { background: var(--retard-fond); }
 time.retard { color: #fff; background: var(--retard); border-radius: 99px; padding: 1px 9px; font-weight: 700; }
 .prochaine time { font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--encre-douce); }
@@ -349,7 +351,7 @@ details > summary { cursor: pointer; font-weight: 600; }
 .rang time { font-size: 13px; color: var(--encre-douce); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rang time.retard { color: #fff; }
 .rang.regul-rang { grid-template-columns: 124px minmax(0, 1fr) auto auto; }
-.rang.regul-rang .resume small { display: flex; gap: 6px; margin-top: 3px; }
+.rang.regul-rang .resume small { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 3px; }
 .info-recherche { color: var(--encre-douce); margin: 0 0 10px; }
 
 /* Import */
