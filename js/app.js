@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=10';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=10';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=10';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=10';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=11';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=11';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=11';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=11';
 
-const VERSION = '10';
+const VERSION = '11';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -15,7 +15,7 @@ const etat = {
   texteRecherche: '', recherche: null, infoRecherche: '',
   triTickets: 'maj_jira', filtresTickets: { portee: 'miens', projet: '', theme: '', ouverts: true },
   demandesFinies: false, slotOuvert: null,
-  noteASupprimer: null, vues: {}, vuesDepuis: 0, anneau: null, vientDeCocher: null, origine: null, recap: null,
+  noteASupprimer: null, noteEnEdition: null, vues: {}, vuesDepuis: 0, anneau: null, vientDeCocher: null, origine: null, recap: null,
 };
 
 const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj';
@@ -871,7 +871,9 @@ function ouvrirPanneau(html) {
   const memeFiche = dejaOuvert && p.dataset.cle === location.hash;
   p.scrollTop = memeFiche ? defilement : 0;
   if (memeFiche) p.querySelectorAll('.fiche > div').forEach((c, i) => { c.scrollTop = colonnes[i] || 0; });
-  else etat.noteASupprimer = null;
+  else { etat.noteASupprimer = null; etat.noteEnEdition = null; }
+  const enEdition = p.querySelector('.modif-note textarea');
+  if (enEdition && document.activeElement !== enEdition) { enEdition.focus(); enEdition.setSelectionRange(enEdition.value.length, enEdition.value.length); }
   p.dataset.cle = location.hash;
 }
 
@@ -893,8 +895,12 @@ function blocNotes(notes, cibleNote) {
   const origines = { saisie: 'Note', reunion: 'Note de réunion', claude: 'Note de Claude', planner: 'Reprise de Planner' };
   const listeMiennes = miennes.map((x) => `<div class="note perso">
       <div class="note-tete"><b>${origines[x.provenance] || 'Note'}</b>${dateHeure(x.date_note)}${x.ticket_cle ? `<a class="cle" href="#ticket/${n(x.ticket_cle)}">${n(x.ticket_cle)}</a>` : ''}
-        <button class="bouton second petit pousse" data-action="note-supprimer" data-id="${x.id}">${etat.noteASupprimer === x.id ? 'Confirmer la suppression' : 'Supprimer'}</button></div>
-      <div class="texte-jira">${rendreTexteJira(x.texte)}</div></div>`).join('');
+        ${etat.noteEnEdition === x.id ? '' : `<span class="pousse"><button class="bouton second petit" data-action="note-modifier" data-id="${x.id}">Modifier</button>
+        <button class="bouton second petit" data-action="note-supprimer" data-id="${x.id}">${etat.noteASupprimer === x.id ? 'Confirmer la suppression' : 'Supprimer'}</button></span>`}</div>
+      ${etat.noteEnEdition === x.id
+    ? `<form class="modif-note" data-form="note-modif" data-id="${x.id}"><textarea name="texte" aria-label="Texte de la note" required>${n(x.texte)}</textarea>
+        <div><button type="submit" class="bouton petit">Enregistrer</button> <button type="button" class="bouton second petit" data-action="note-annuler">Annuler</button></div></form>`
+    : `<div class="texte-jira">${rendreTexteJira(x.texte)}</div>`}</div>`).join('');
   const listeJira = jira.map((x) => `<div class="note jira ${x.auteur && x.auteur === moi() ? 'de-moi' : ''}">
       <div class="note-tete">${avatar(x.auteur)}<b>${n(x.auteur || 'Inconnu')}</b>${x.auteur && x.auteur === moi() ? '<span class="toi">Toi</span>' : ''}${dateHeure(x.date_note)}${x.ticket_cle ? `<a class="cle" href="#ticket/${n(x.ticket_cle)}">${n(x.ticket_cle)}</a>` : ''}</div>
       <div class="texte-jira">${rendreTexteJira(x.texte)}</div></div>`).join('');
@@ -1279,6 +1285,8 @@ document.addEventListener('click', (evenement) => {
       },
       'deconnexion': async () => { await base.auth.signOut(); location.hash = ''; location.reload(); },
       'fermer': () => fermerPanneau(),
+      'note-modifier': () => { etat.noteEnEdition = id; etat.noteASupprimer = null; router(); },
+      'note-annuler': () => { etat.noteEnEdition = null; router(); },
       'note-supprimer': async () => {
         if (etat.noteASupprimer !== id) { etat.noteASupprimer = id; router(); return; }
         await verifier(base.from('atlas_notes').delete().eq('id', id).neq('provenance', 'jira'), 'Suppression de la note');
@@ -1334,6 +1342,13 @@ document.addEventListener('submit', (evenement) => {
       const s = etat.sujets.find((x) => x.id === formulaire.dataset.sujet);
       const nom = formulaire.elements.nom.value.trim();
       if (nom && !(s.groupes || []).includes(nom)) await majSujet(s.id, { groupes: [...(s.groupes || []), nom], groupes_exclus: (s.groupes_exclus || []).filter((g) => g !== nom) });
+    } else if (type === 'note-modif') {
+      const texte = formulaire.elements.texte.value.trim();
+      if (!texte) return;
+      await verifier(base.from('atlas_notes').update({ texte }).eq('id', formulaire.dataset.id).neq('provenance', 'jira'), 'Modification de la note');
+      etat.noteEnEdition = null;
+      bulle('Note modifiée');
+      router();
     } else if (type === 'note') {
       const texte = formulaire.elements.texte.value.trim();
       if (!texte) return;

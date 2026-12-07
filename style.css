@@ -324,7 +324,9 @@ details > summary { cursor: pointer; font-weight: 600; }
 .note .toi { font-weight: 700; font-size: 11.5px; color: var(--terre); background: var(--encre); border-radius: 99px; padding: 0 8px; }
 .note.perso { border-left: 0; border-radius: 4px 16px 16px 16px; background: color-mix(in srgb, var(--e5) 42%, var(--terre)); color: var(--encre); }
 .note.perso .note-tete { color: color-mix(in srgb, var(--encre) 70%, transparent); }
-.note.perso .pousse { margin-left: auto; }
+.note.perso .pousse { margin-left: auto; display: inline-flex; gap: 4px; }
+.modif-note { display: grid; gap: 7px; }
+.modif-note textarea { min-height: 5.5rem; resize: vertical; width: 100%; }
 .mes-notes { background: color-mix(in srgb, var(--e5) 13%, var(--mer)); border-radius: 20px; padding: 14px 16px 8px; }
 .note-tete { font-size: 12.5px; color: var(--encre-douce); margin-bottom: 4px; display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
 .note-tete b { color: var(--encre); font-weight: 600; }
