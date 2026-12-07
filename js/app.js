@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=9';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=9';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=9';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=9';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=10';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=10';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=10';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=10';
 
-const VERSION = '9';
+const VERSION = '10';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -15,7 +15,7 @@ const etat = {
   texteRecherche: '', recherche: null, infoRecherche: '',
   triTickets: 'maj_jira', filtresTickets: { portee: 'miens', projet: '', theme: '', ouverts: true },
   demandesFinies: false, slotOuvert: null,
-  vues: {}, vuesDepuis: 0, anneau: null, vientDeCocher: null, origine: null, recap: null,
+  noteASupprimer: null, vues: {}, vuesDepuis: 0, anneau: null, vientDeCocher: null, origine: null, recap: null,
 };
 
 const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj';
@@ -710,7 +710,7 @@ async function panneauProjet(id) {
     <div class="section"><h3>Demandes liées</h3>
       ${pr.demandes.length ? `<div class="grille">${pr.demandes.map((d) => carteDemande(d)).join('')}</div>` : `<p class="doux" style="margin:0">Aucune. Ajoute l'étiquette "${n(pr.titre)}" sur une demande pour la relier à ce projet.</p>`}</div>
     <div class="section"><h3>Tâches</h3><div class="carte"><ul class="taches">${taches.map((t) => ligneTache(t)).join('')}</ul>${formulaireTache(`data-sujet="${pr.id}"`)}</div></div>
-    <div class="section"><h3>Fil du projet <small>${notes.length} notes</small></h3>${blocNotes(notes, `data-sujet="${pr.id}"`)}</div>
+    ${blocNotes(notes, `data-sujet="${pr.id}"`)}
     ${pr.sujet.code ? '' : `<div class="section"><button class="lien-bouton" data-action="chantier-clore" data-id="${pr.id}">Archiver ce projet</button></div>`}`);
 }
 
@@ -855,6 +855,7 @@ function ouvrirPanneau(html) {
   const p = $('#panneau');
   const dejaOuvert = !p.hidden;
   const defilement = p.scrollTop;
+  const colonnes = [...p.querySelectorAll('.fiche > div')].map((c) => c.scrollTop);
   p.innerHTML = html;
   p.hidden = false;
   $('#voile').hidden = false;
@@ -867,7 +868,10 @@ function ouvrirPanneau(html) {
     }
     etat.origine = null;
   }
-  p.scrollTop = dejaOuvert && p.dataset.cle === location.hash ? defilement : 0;
+  const memeFiche = dejaOuvert && p.dataset.cle === location.hash;
+  p.scrollTop = memeFiche ? defilement : 0;
+  if (memeFiche) p.querySelectorAll('.fiche > div').forEach((c, i) => { c.scrollTop = colonnes[i] || 0; });
+  else etat.noteASupprimer = null;
   p.dataset.cle = location.hash;
 }
 
@@ -882,14 +886,24 @@ function blocResume(sujet) {
     ${sujet.synthese_maj ? `<small class="doux">Résumé rédigé par Claude le ${dateCourte(sujet.synthese_maj)}</small>` : ''}</div>`;
 }
 
+/** Mes notes (propres à Atlas, supprimables) et les commentaires Jira (lecture seule) sont deux blocs distincts. */
 function blocNotes(notes, cibleNote) {
-  const liste = notes.map((x) => `<div class="note ${n(x.provenance)} ${x.auteur && x.auteur === moi() ? 'de-moi' : ''}">
-      <div class="note-tete">${avatar(x.auteur)}<b>${n(x.auteur || 'Inconnu')}</b>${x.auteur && x.auteur === moi() ? '<span class="toi">Toi</span>' : ''}${dateHeure(x.date_note)}${x.ticket_cle ? `<a class="cle" href="#ticket/${n(x.ticket_cle)}">${n(x.ticket_cle)}</a>` : ''}${x.provenance !== 'jira' ? `<span>(${n(x.provenance)})</span>` : ''}</div>
+  const miennes = notes.filter((x) => x.provenance !== 'jira');
+  const jira = notes.filter((x) => x.provenance === 'jira');
+  const origines = { saisie: 'Note', reunion: 'Note de réunion', claude: 'Note de Claude', planner: 'Reprise de Planner' };
+  const listeMiennes = miennes.map((x) => `<div class="note perso">
+      <div class="note-tete"><b>${origines[x.provenance] || 'Note'}</b>${dateHeure(x.date_note)}${x.ticket_cle ? `<a class="cle" href="#ticket/${n(x.ticket_cle)}">${n(x.ticket_cle)}</a>` : ''}
+        <button class="bouton second petit pousse" data-action="note-supprimer" data-id="${x.id}">${etat.noteASupprimer === x.id ? 'Confirmer la suppression' : 'Supprimer'}</button></div>
       <div class="texte-jira">${rendreTexteJira(x.texte)}</div></div>`).join('');
-  return `<form id="form-note" data-form="note" ${cibleNote}>
-      <textarea name="texte" placeholder="Ajouter une note datée (appel, décision, avancement)" aria-label="Nouvelle note" required></textarea>
-      <button type="submit" class="bouton">Ajouter la note</button></form>
-    ${liste || '<p class="doux">Aucune note.</p>'}`;
+  const listeJira = jira.map((x) => `<div class="note jira ${x.auteur && x.auteur === moi() ? 'de-moi' : ''}">
+      <div class="note-tete">${avatar(x.auteur)}<b>${n(x.auteur || 'Inconnu')}</b>${x.auteur && x.auteur === moi() ? '<span class="toi">Toi</span>' : ''}${dateHeure(x.date_note)}${x.ticket_cle ? `<a class="cle" href="#ticket/${n(x.ticket_cle)}">${n(x.ticket_cle)}</a>` : ''}</div>
+      <div class="texte-jira">${rendreTexteJira(x.texte)}</div></div>`).join('');
+  return `<div class="section mes-notes"><h3>Mes notes <small>${miennes.length}, visibles dans Atlas seulement</small></h3>
+      <form id="form-note" data-form="note" ${cibleNote}>
+        <textarea name="texte" placeholder="Ajouter une note datée (appel, décision, avancement)" aria-label="Nouvelle note" required></textarea>
+        <button type="submit" class="bouton">Ajouter la note</button></form>
+      ${listeMiennes}</div>
+    <div class="section"><h3>Commentaires Jira <small>${jira.length}</small></h3>${listeJira || '<p class="doux">Aucun commentaire.</p>'}</div>`;
 }
 
 async function panneauDemande(cle) {
@@ -957,8 +971,7 @@ async function panneauDemande(cle) {
     ${planner.length ? `<div class="section"><details><summary>Repris de Planner</summary><div style="margin-top:8px">${planner.map((x) => `<div class="note planner"><div class="texte-jira">${rendreTexteJira(x.texte)}</div></div>`).join('')}</div></details></div>` : ''}
     <div class="section"><details><summary>Descriptif de la demande</summary><div class="texte-jira carte" style="margin-top:8px">${rendreTexteJira(descriptif || 'Aucun descriptif.')}</div></details></div>
     </div><div>
-    <div class="section"><h3>Fil de la demande <small>${notes.length} notes</small></h3>
-      ${blocNotes(notes, `data-sujet="${d.id}" data-ticket="${n(d.cle)}"`)}</div>
+    ${blocNotes(notes, `data-sujet="${d.id}" data-ticket="${n(d.cle)}"`)}
     </div></div>`);
 }
 
@@ -1000,7 +1013,7 @@ async function panneauTicket(cle) {
         ${info('Créé le', dateCourte(t.cree_le))}${info('Mis à jour le', dateHeure(t.maj_jira))}${info('Résolu le', dateCourte(t.resolu_le))}</dl></div>
       ${liens ? `<div class="section"><h3>Tickets liés</h3>${liens}</div>` : ''}
       <div class="section"><details ${notes.length ? '' : 'open'}><summary>Descriptif</summary><div class="texte-jira carte" style="margin-top:8px">${rendreTexteJira(t.descriptif || 'Aucun descriptif.')}</div></details></div>
-      <div class="section"><h3>Notes <small>${notes.length}</small></h3>${blocNotes(notes.map((x) => ({ ...x, ticket_cle: null })), `data-ticket="${n(t.cle)}"`)}</div>
+      ${blocNotes(notes.map((x) => ({ ...x, ticket_cle: null })), `data-ticket="${n(t.cle)}"`)}
       ${listePieces ? `<div class="section"><h3>Pièces jointes <small>${pieces.length}</small></h3>${listePieces}</div>` : ''}
       ${champs ? `<div class="section"><h3>Champs métier</h3><div class="carte"><dl class="infos">${champs}</dl></div></div>` : ''}`);
   } catch (e) {
@@ -1266,6 +1279,13 @@ document.addEventListener('click', (evenement) => {
       },
       'deconnexion': async () => { await base.auth.signOut(); location.hash = ''; location.reload(); },
       'fermer': () => fermerPanneau(),
+      'note-supprimer': async () => {
+        if (etat.noteASupprimer !== id) { etat.noteASupprimer = id; router(); return; }
+        await verifier(base.from('atlas_notes').delete().eq('id', id).neq('provenance', 'jira'), 'Suppression de la note');
+        etat.noteASupprimer = null;
+        bulle('Note supprimée');
+        router();
+      },
       'tickets-effacer': () => { etat.filtresTickets = { portee: 'tous', projet: '', theme: '', ouverts: false }; etat.recherche = null; etat.texteRecherche = ''; etat.infoRecherche = ''; if (location.hash !== '#tickets') location.hash = '#tickets'; else dessinerFond(); },
       'importer': () => importer(action),
       'copier-reglage': async () => { await navigator.clipboard.writeText(etat.reglages[action.dataset.cle]); bulle('Requête copiée'); },
