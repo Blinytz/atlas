@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=43';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=43';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=43';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=43';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=44';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=44';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=44';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=44';
 
-const VERSION = '43';
+const VERSION = '44';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -582,7 +582,7 @@ function carteAction(t, dansFiche = false) {
     <div class="type">${icone(type.code)}<b>${n(type.nom)}</b><span>${t.action_maj ? `rédigé ${n(ilYA(t.action_maj))}` : ''}</span></div>
     <h3>${n(t.action_objet || '')}</h3>
     ${t.action_destinataire ? `<div class="pour">${avatar(t.action_destinataire)}Pour ${n(t.action_destinataire)}</div>` : ''}
-    ${dansFiche && t.action_message ? `<div class="message">${n(t.action_message)}</div>` : ''}
+    ${dansFiche && t.action_message ? `<div class="message">${n(avecTitre(t.action_message, t.cle))}</div>` : ''}
     ${dansFiche ? '' : `<div class="cles">${d ? puceNumevo(d, true) : `<a class="cle" href="#ticket/${n(t.cle)}">${n(t.cle)}</a>`}${d && d.cle !== t.cle ? `<a class="cle" href="#ticket/${n(t.cle)}">${n(t.cle)}</a>` : ''}${lienJira(t.cle)}</div>`}
     <div class="boutons">${t.action_message ? `<button class="bouton" data-action="copier-message" data-cle="${n(t.cle)}">Copier le message</button>` : ''}${type.code === 'relancer' ? `<button class="bouton second" data-action="relance-faite" data-cle="${n(t.cle)}">Relance faite</button>` : ''}${dansFiche && t.action_message ? lienJira(t.cle, 'Ouvrir dans Jira') : ''}</div>
   </article>`;
@@ -822,6 +822,14 @@ function interlocuteurs() {
     return { nom, sujets, prevus: aVenir, due: sujets.some((x) => x.attente.due) };
   }).sort((a, b) => b.due - a.due || b.sujets.length - a.sujets.length || b.prevus.length - a.prevus.length || a.nom.localeCompare(b.nom, 'fr'));
 }
+/** Ajoute le titre du ticket entre parenthèses après la première mention de sa clé. */
+function avecTitre(texte, cle) {
+  const titre = ((etat.parCle.get(cle) || {}).resume || '').trim();
+  if (!texte || !titre) return texte || '';
+  const i = texte.indexOf(cle);
+  if (i < 0 || /^\s*\(/.test(texte.slice(i + cle.length))) return texte;
+  return `${texte.slice(0, i + cle.length)} (${titre})${texte.slice(i + cle.length)}`;
+}
 /** Copie un texte en deux formats : texte brut, et HTML où les adresses deviennent des liens cliquables (pour les messageries). */
 async function copierRiche(texte) {
   const html = n(texte).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}">${u}</a>`).replace(/\n/g, '<br>');
@@ -837,7 +845,7 @@ function messageRelance(nom, sujets) {
   const adresse = etat.reglages.jira_adresse || '';
   return sujets.map(({ d, porteur }) => {
     const texte = (porteur && porteur.relance) || `Pour le ${d.cle}, est-ce qu'il y a du nouveau de ton côté ?`;
-    return `${texte}${adresse ? `\n${adresse}${d.cle}` : ''}`;
+    return `${avecTitre(texte, d.cle)}${adresse ? `\n${adresse}${d.cle}` : ''}`;
   }).join('\n\n');
 }
 function vueInterlocuteurs() {
@@ -1810,7 +1818,7 @@ document.addEventListener('click', (evenement) => {
         await copierRiche(messageRelance(fiche.nom, fiche.sujets));
         bulle('Relance copiée');
       },
-      'copier-message': async () => { await copierRiche((etat.parCle.get(action.dataset.cle) || {}).action_message || ''); bulle('Message copié'); },
+      'copier-message': async () => { await copierRiche(avecTitre((etat.parCle.get(action.dataset.cle) || {}).action_message || '', action.dataset.cle)); bulle('Message copié'); },
     };
     if (actions[action.dataset.action]) { evenement.stopPropagation(); tenter(actions[action.dataset.action]); return; }
   }
