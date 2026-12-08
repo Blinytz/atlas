@@ -488,3 +488,7 @@ label.case { display: flex; align-items: center; gap: 6px; }
   .outils-nav { gap: 0; }
 }
 .marque.porteur { background: var(--creux); color: var(--encre-douce); font-weight: 500; }
+
+/* Motifs de régularisation écartés */
+.lien-bouton.ecarter { font-size: 12px; padding: 0 2px; margin-right: 6px; color: var(--encre-douce); text-decoration: underline; }
+.cle.ecartee { background: var(--creux); color: var(--encre-douce); }

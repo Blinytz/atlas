@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=34';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=34';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=34';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=34';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=35';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=35';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=35';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=35';
 
-const VERSION = '34';
+const VERSION = '35';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -18,7 +18,7 @@ const etat = {
   annuler: null, noteASupprimer: null, noteEnEdition: null, vues: {}, vuesDepuis: 0, anneau: null, vientDeCocher: null, origine: null, recap: null,
 };
 
-const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj,attendu,relance,criticite_proposee,criticite_motif,regul_faite_le';
+const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj,attendu,relance,criticite_proposee,criticite_motif,regul_faite_le,regul_ignore';
 const NATURES = { projet: 'Projet', immersion: 'Immersion' };
 const FAMILLES = { filiale: 'Filiale', outil: 'Outil', etiquette: 'Étiquette' };
 
@@ -287,18 +287,40 @@ function aRegulariser() {
   const duSujet = (t) => { const d = etat.demandeDuTicket.get(t.cle); return Boolean(d && !d.sujet.suivi && ((d.numevo && d.numevo.cle === t.cle) || d.amoa.some((x) => x.cle === t.cle))); };
   const miens = etat.tickets.filter((t) => (t.projet === 'NUMEVO' || t.projet === 'AMOA') && (t.responsable === moi() || duSujet(t)) && ticketOuvert(t, etat.etats));
   const reste = (t) => !regulFaite(t);
-  const statuts = etat.demandes.filter((d) => statutSuggere(d)).map((d) => d.numevo);
-  const jira = [...miens.filter((t) => (t.echeance && t.echeance < jour) || t.criticite == null), ...statuts];
+  // Un motif écarté à la main ne revient que si la situation du ticket change (autre échéance, autre état, autre suggestion)
+  const retardsBruts = miens.filter((t) => t.echeance && t.echeance < jour);
+  const critBruts = miens.filter((t) => t.criticite == null);
+  const statutsBruts = etat.demandes.filter((d) => statutSuggere(d)).map((d) => d.numevo);
+  const ignorees = new Map();
+  const garde = (motif) => (t) => { if (!regulIgnore(t, motif)) return true; ignorees.set(t.cle, [...(ignorees.get(t.cle) || []), motif]); return false; };
+  const retardsActifs = retardsBruts.filter(garde('retard'));
+  const critActifs = critBruts.filter(garde('criticite'));
+  const statuts = statutsBruts.filter(garde('statut'));
+  const jira = [...retardsActifs, ...critActifs, ...statuts];
   return {
+    ignorees,
     // Régularisations déclarées faites dans Jira, en attente du prochain import qui les confirmera ou les fera revenir
     faites: [...new Map(jira.filter((t) => regulFaite(t)).map((t) => [t.cle, t])).values()],
-    retards: miens.filter((t) => t.echeance && t.echeance < jour).filter(reste),
-    sansCriticite: miens.filter((t) => t.criticite == null).filter(reste),
+    retards: retardsActifs.filter(reste),
+    sansCriticite: critActifs.filter(reste),
     // Toute demande non terminée doit avoir une prochaine action : sinon son NUMEVO est à régulariser
     sansAction: etat.demandes.filter((d) => !d.sujet.suivi && !d.finie && d.numevo && !etat.taches.some((t) => t.sujet_id === d.id && t.statut !== 'fait')).map((d) => d.numevo),
     // Le NUMEVO est resté à une étape antérieure à celle du sujet : son statut Jira est à corriger
     statuts: statuts.filter(reste),
   };
+}
+/** Signature de la situation d'un ticket pour un motif : tant qu'elle ne change pas, un motif écarté le reste. */
+function signatureRegul(ticket, motif) {
+  const t = (etat.parCle && etat.parCle.get(ticket.cle)) || ticket;
+  if (motif === 'retard') return String(t.echeance || '');
+  if (motif === 'criticite') return 'vide';
+  const d = etat.demandeDuTicket.get(t.cle);
+  const s = d ? statutSuggere(d) : null;
+  return `${t.etat_jira || ''}>${s ? s.etat : ''}`;
+}
+function regulIgnore(ticket, motif) {
+  const t = (etat.parCle && etat.parCle.get(ticket.cle)) || ticket;
+  return Boolean(t.regul_ignore && t.regul_ignore[motif] != null && t.regul_ignore[motif] === signatureRegul(t, motif));
 }
 /** Une régularisation cochée reste « faite » jusqu'au prochain import, qui seul dit ce qu'il en est vraiment dans Jira. */
 function regulFaite(ticket) {
@@ -899,7 +921,10 @@ function ticketsFiltres() {
   let regul = null;
   if (f.portee === 'regul') {
     const r = aRegulariser();
-    regul = new Set([...r.retards, ...r.sansCriticite, ...r.sansAction, ...r.statuts, ...r.faites].map((t) => t.cle));
+    regul = new Set([...[...r.retards, ...r.sansCriticite, ...r.sansAction, ...r.statuts, ...r.faites].map((t) => t.cle), ...r.ignorees.keys()]);
+    etat.regulIgnorees = r.ignorees;
+    etat.regulRetards = new Set(r.retards.map((t) => t.cle));
+    etat.regulCrit = new Set(r.sansCriticite.map((t) => t.cle));
     etat.regulFaites = new Set(r.faites.map((t) => t.cle));
     etat.statuts = new Set(r.statuts.map((t) => t.cle));
     etat.sansAction = new Set(r.sansAction.map((t) => t.cle));
@@ -925,7 +950,7 @@ function suggestionsRegul(t, d, retard) {
   const racine = d && d.numevo && d.numevo.cle !== t.cle ? d.numevo : null;
   if (retard && t.projet === 'AMOA' && racine && racine.echeance && racine.echeance >= jour) liste.push(`Échéance suggérée <b>${n(jourCourt(racine.echeance))}</b> (celle de ${n(racine.cle)})`);
   else if (retard && prochaine && prochaine.echeance && prochaine.echeance >= jour) liste.push(`Échéance suggérée <b>${n(jourCourt(prochaine.echeance))}</b> (${t.projet === 'AMOA' && racine ? `comme ${n(racine.cle)}, ` : ''}${n(prochaine.titre)})`);
-  if (t.criticite == null) {
+  if (t.criticite == null && !regulIgnore(t, 'criticite')) {
     const modele = d ? [d.numevo, ...d.amoa].find((x) => x && x.criticite != null) : null;
     if (modele) liste.push(`Criticité suggérée <b>${modele.criticite}</b>, comme ${n(modele.cle)}`);
     else if (t.criticite_proposee != null) liste.push(`Criticité suggérée <b>${t.criticite_proposee}</b>${t.criticite_motif ? `, ${n(t.criticite_motif)}` : ''}`);
@@ -949,18 +974,26 @@ function listeTickets() {
   const enRegul = etat.filtresTickets.portee === 'regul';
   // Les lignes déjà régularisées passent en bas de liste
   const estFaite = (t) => Boolean(etat.regulFaites && etat.regulFaites.has(t.cle) && !(etat.sansAction && etat.sansAction.has(t.cle)));
-  if (enRegul) lignes.sort((a, b) => estFaite(a) - estFaite(b));
+  const inactive = (t) => estFaite(t) || Boolean(etat.regulIgnorees && etat.regulIgnorees.has(t.cle) && !(etat.regulRetards.has(t.cle) || etat.regulCrit.has(t.cle) || etat.statuts.has(t.cle) || etat.sansAction.has(t.cle)));
+  if (enRegul) lignes.sort((a, b) => inactive(a) - inactive(b));
   const html = lignes.map((t) => {
     const e = etapeTicket(t, etat.etats);
     const d = etat.demandeDuTicket.get(t.cle);
     const retard = t.echeance && t.echeance < jour && ticketOuvert(t, etat.etats);
     const trouve = etat.recherche ? `Trouvé dans : ${[...etat.recherche.get(t.cle)].join(', ')}` : [t.responsable, t.criticite != null ? `criticité ${t.criticite}` : (etat.filtresTickets.portee === 'regul' ? 'sans criticité' : '')].filter(Boolean).join(', ');
     if (enRegul) {
-      const motifs = [retard ? `<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Échéance dépassée le ${dateCourte(t.echeance)}</span>` : '', t.criticite == null ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Criticité à donner</span>' : '', etat.sansAction && etat.sansAction.has(t.cle) ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Prochaine action à définir</span>' : '', etat.statuts && etat.statuts.has(t.cle) ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Statut Jira à corriger</span>' : ''].join('');
+      const puce = (texte, motif) => `<span class="cle" style="background:var(--retard-fond);color:var(--retard)">${texte}</span>${motif ? `<button class="lien-bouton ecarter" data-action="regul-ignorer" data-cle="${n(t.cle)}" data-motif="${motif}">Écarter</button>` : ''}`;
+      const ecartes = (etat.regulIgnorees && etat.regulIgnorees.get(t.cle)) || [];
+      const nomsMotifs = { retard: 'Échéance écartée', criticite: 'Criticité écartée', statut: 'Statut écarté' };
+      const enRetard = Boolean(etat.regulFaites && etat.regulFaites.has(t.cle) ? retard && !ecartes.includes('retard') : etat.regulRetards && etat.regulRetards.has(t.cle));
+      const sansCrit = t.criticite == null && !ecartes.includes('criticite');
+      const statutFaux = Boolean(etat.statuts && etat.statuts.has(t.cle));
+      const motifs = [enRetard ? puce(`Échéance dépassée le ${dateCourte(t.echeance)}`, 'retard') : '', sansCrit ? puce('Criticité à donner', 'criticite') : '', etat.sansAction && etat.sansAction.has(t.cle) ? puce('Prochaine action à définir') : '', statutFaux ? puce('Statut Jira à corriger', 'statut') : '',
+        ...ecartes.map((m) => `<span class="cle ecartee">${nomsMotifs[m]}</span><button class="lien-bouton ecarter" data-action="regul-ignorer" data-cle="${n(t.cle)}" data-motif="${m}">Rétablir</button>`)].join('');
       const adresse = etat.reglages.jira_adresse ? n(etat.reglages.jira_adresse + encodeURIComponent(t.cle)) : '';
-      const suggestions = suggestionsRegul(t, d, retard).map((x) => `<span>${x}</span>`).join('');
-      const faite = estFaite(t);
-      const aJira = retard || t.criticite == null || (etat.statuts && etat.statuts.has(t.cle)) || (etat.regulFaites && etat.regulFaites.has(t.cle));
+      const suggestions = suggestionsRegul(t, d, enRetard).map((x) => `<span>${x}</span>`).join('');
+      const aJira = enRetard || sansCrit || statutFaux || (etat.regulFaites && etat.regulFaites.has(t.cle));
+      const faite = estFaite(t) || (!aJira && !(etat.sansAction && etat.sansAction.has(t.cle)));
       const jiraFait = Boolean(etat.regulFaites && etat.regulFaites.has(t.cle));
       const coche = jiraFait
         ? `<span class="tampon fait">${faite ? 'Fait' : 'Jira fait'}</span><button class="bouton second petit" data-action="regul-faite" data-cle="${n(t.cle)}">Annuler</button>`
@@ -1614,6 +1647,16 @@ document.addEventListener('click', (evenement) => {
       'importer': () => importer(action),
       'copier-export': async () => { await navigator.clipboard.writeText(adresseExport(etat.reglages[action.dataset.cle])); bulle('Adresse copiée'); },
       'note-rapide': () => ouvrirSaisie(),
+      'regul-ignorer': async () => {
+        const ticket = etat.parCle.get(action.dataset.cle);
+        if (!ticket) return;
+        const { motif } = action.dataset;
+        const ignore = { ...(ticket.regul_ignore || {}) };
+        if (regulIgnore(ticket, motif)) delete ignore[motif]; else ignore[motif] = signatureRegul(ticket, motif);
+        await verifier(base.from('atlas_tickets').update({ regul_ignore: ignore }).eq('cle', ticket.cle), 'Régularisation');
+        ticket.regul_ignore = ignore;
+        redessiner();
+      },
       'regul-faite': async () => {
         const ticket = etat.parCle.get(action.dataset.cle);
         if (!ticket) return;
