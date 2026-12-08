@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=30';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=30';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=30';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=30';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=31';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=31';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=31';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=31';
 
-const VERSION = '30';
+const VERSION = '31';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -921,7 +921,10 @@ function suggestionsRegul(t, d, retard) {
   const jour = aujourdhui();
   const liste = [];
   const prochaine = d ? prochaineAction(d.id) : null;
-  if (retard && prochaine && prochaine.echeance && prochaine.echeance >= jour) liste.push(`Échéance suggérée <b>${n(jourCourt(prochaine.echeance))}</b> (${n(prochaine.titre)})`);
+  // Un AMOA s'aligne sur l'échéance de son NUMEVO. Si celle-ci est dépassée aussi, les deux prennent la date de la prochaine action
+  const racine = d && d.numevo && d.numevo.cle !== t.cle ? d.numevo : null;
+  if (retard && t.projet === 'AMOA' && racine && racine.echeance && racine.echeance >= jour) liste.push(`Échéance suggérée <b>${n(jourCourt(racine.echeance))}</b> (celle de ${n(racine.cle)})`);
+  else if (retard && prochaine && prochaine.echeance && prochaine.echeance >= jour) liste.push(`Échéance suggérée <b>${n(jourCourt(prochaine.echeance))}</b> (${t.projet === 'AMOA' && racine ? `comme ${n(racine.cle)}, ` : ''}${n(prochaine.titre)})`);
   if (t.criticite == null) {
     const modele = d ? [d.numevo, ...d.amoa].find((x) => x && x.criticite != null) : null;
     if (modele) liste.push(`Criticité suggérée <b>${modele.criticite}</b>, comme ${n(modele.cle)}`);
