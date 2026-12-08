@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=44';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=44';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=44';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=44';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=45';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=45';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=45';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=45';
 
-const VERSION = '44';
+const VERSION = '45';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -1557,12 +1557,30 @@ async function majTache(id, modification) {
   redessiner();
 }
 /** Marque des relances comme envoyées : le compteur d'attente repart de zéro et une note datée garde la trace. Annulable. */
+/** Date (AAAA-MM-JJ) dans n jours ouvrés. */
+function dansJoursOuvres(nombre) {
+  const d = new Date(`${aujourdhui()}T12:00:00`);
+  for (let reste = nombre; reste > 0;) { d.setDate(d.getDate() + 1); if (d.getDay() !== 0 && d.getDay() !== 6) reste -= 1; }
+  return d.toISOString().slice(0, 10);
+}
 async function relanceFaite(cibles) {
   if (!cibles.length) return;
   const maintenant = new Date().toISOString();
   const avant = cibles.map((c) => ({ cle: c.ticket.cle, main_depuis: c.ticket.main_depuis || null }));
   const notes = [];
+  const prochaine = dansJoursOuvres(seuilRelance());
+  const reports = [];
   for (const c of cibles) {
+    if (c.d) {
+      const noms = String(c.a || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+      const visees = etat.taches.filter((t) => t.sujet_id === c.d.id && t.statut !== 'fait' && t.personne && noms.includes(t.personne.toLowerCase()) && (!t.echeance || t.echeance < prochaine));
+      for (const t of visees) {
+        const ancienne = t.echeance || null;
+        await verifier(base.from('atlas_taches').update({ echeance: prochaine }).eq('id', t.id), 'Report de la tâche');
+        reports.push({ id: t.id, echeance: ancienne });
+        t.echeance = prochaine;
+      }
+    }
     await verifier(base.from('atlas_tickets').update({ main_depuis: maintenant, derniere_relance: maintenant }).eq('cle', c.ticket.cle), 'Enregistrement de la relance');
     const reel = etat.parCle.get(c.ticket.cle);
     if (reel) reel.main_depuis = maintenant;
@@ -1574,13 +1592,18 @@ async function relanceFaite(cibles) {
   }
   construire();
   redessiner();
-  bulle(cibles.length > 1 ? `${cibles.length} relances notées` : 'Relance notée', false, async () => {
+  bulle(`${cibles.length > 1 ? `${cibles.length} relances notées` : 'Relance notée'}${reports.length ? `, ${reports.length} tâche${reports.length > 1 ? 's' : ''} reportée${reports.length > 1 ? 's' : ''} au ${jourCourt(prochaine)}` : ''}`, false, async () => {
     for (const a of avant) {
       await verifier(base.from('atlas_tickets').update({ main_depuis: a.main_depuis, derniere_relance: null }).eq('cle', a.cle), 'Annulation de la relance');
       const reel = etat.parCle.get(a.cle);
       if (reel) reel.main_depuis = a.main_depuis;
     }
     if (notes.length) await verifier(base.from('atlas_notes').delete().in('id', notes), 'Annulation de la relance');
+    for (const r of reports) {
+      await verifier(base.from('atlas_taches').update({ echeance: r.echeance }).eq('id', r.id), 'Annulation de la relance');
+      const t = etat.taches.find((x) => x.id === r.id);
+      if (t) t.echeance = r.echeance;
+    }
     construire();
     redessiner();
   });
