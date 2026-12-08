@@ -66,10 +66,10 @@ input[type="text"], input[type="email"], input[type="password"], input[type="sea
 .logo { display: flex; align-items: center; gap: 9px; font: 800 23px/1 "Outfit"; text-decoration: none; }
 .logo svg { width: 28px; height: 28px; }
 .onglets { display: flex; gap: 4px; background: var(--terre); padding: 5px; border-radius: 99px; box-shadow: var(--ombre); overflow-x: auto; max-width: 100%; }
-.nav .entree { white-space: nowrap; padding: 7px 15px; border-radius: 99px; text-decoration: none; color: var(--encre-douce); font-weight: 500; transition: background .15s, color .15s; }
+.nav .entree { white-space: nowrap; padding: 7px 13px; border-radius: 99px; text-decoration: none; color: var(--encre-douce); font-weight: 500; transition: background .15s, color .15s; }
 .nav .entree:hover { background: var(--creux); color: var(--encre); }
 .nav a.entree.ici { background: var(--encre); color: var(--terre); font-weight: 700; }
-.recherche { margin-left: auto; flex: 0 1 300px; min-width: 150px; display: flex; align-items: center; gap: 8px; background: var(--terre); border-radius: 99px; padding: 2px 14px; color: var(--encre-douce); box-shadow: var(--ombre); border: 1.5px solid transparent; }
+.recherche { margin-left: auto; flex: 1 1 150px; max-width: 300px; min-width: 150px; display: flex; align-items: center; gap: 8px; background: var(--terre); border-radius: 99px; padding: 2px 14px; color: var(--encre-douce); box-shadow: var(--ombre); border: 1.5px solid transparent; }
 .recherche svg { width: 17px; height: 17px; flex: none; }
 .recherche input { border: 0; background: none; padding: 8px 0; flex: 1; min-width: 0; outline: none; }
 .recherche:focus-within { border-color: var(--encre); }
@@ -405,7 +405,7 @@ label.case { display: flex; align-items: center; gap: 6px; }
   .nav { padding: 10px 14px 8px; }
   .recherche { order: 6; flex: 1 1 100%; }
   .outils-nav { margin-left: auto; }
-  .nav .version { display: none; }
+  .outils-nav { gap: 0; }
   .centre { padding: 0 14px 60px; }
   .haut { padding-top: 14px; }
   .haut h1 { font-size: 34px; }
@@ -471,3 +471,14 @@ label.case { display: flex; align-items: center; gap: 6px; }
 #saisie .cible { min-height: 26px; display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--encre-douce); }
 #saisie .cible span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #saisie .boutons { display: flex; gap: 8px; }
+
+/* Tickets suivis */
+.rang.suivi .resume small { display: flex; align-items: center; gap: 6px; }
+.rang.neuf-rang { box-shadow: inset 4px 0 0 var(--retard, #e0523f); }
+@media (min-width: 900px) and (max-width: 1420px) {
+  .nav { gap: 10px; padding-left: 22px; padding-right: 22px; }
+  .nav .entree { padding: 7px 9px; }
+  .recherche { flex-basis: 110px; min-width: 110px; }
+  .recherche kbd { display: none; }
+  .outils-nav { gap: 0; }
+}

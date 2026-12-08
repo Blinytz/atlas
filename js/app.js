@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=27';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=27';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=27';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=27';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=28';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=28';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=28';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=28';
 
-const VERSION = '27';
+const VERSION = '28';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -310,7 +310,7 @@ function afficherNav(actif) {
   $('#nav').innerHTML = `
     <a class="logo" href="#aujourdhui"><svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><circle cx="14" cy="14" r="12.5" stroke="currentColor" stroke-width="2"/><path d="M18.8 9.2 15.6 15.6 9.2 18.8 12.4 12.4z" fill="#f4c64f" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Atlas</a>
     <div class="onglets">
-      ${onglet('aujourdhui', 'Aujourd\'hui')}${onglet('demandes', 'Demandes')}${onglet('tableau', 'Tableau')}${onglet('projets', 'Projets')}${onglet('interlocuteurs', 'Interlocuteurs')}${onglet('hors', 'Hors tickets')}${onglet('tickets', 'Tickets')}
+      ${onglet('aujourdhui', 'Aujourd\'hui')}${onglet('demandes', 'Demandes')}${onglet('tableau', 'Tableau')}${onglet('projets', 'Projets')}${onglet('interlocuteurs', 'Interlocuteurs')}${onglet('suivis', 'Suivis')}${onglet('hors', 'Hors tickets')}${onglet('tickets', 'Tickets')}
     </div>
     <label class="recherche">${icone('loupe')}<input type="search" id="recherche" placeholder="Chercher un ticket, une note" aria-label="Recherche" autocomplete="off"><kbd>Ctrl K</kbd></label>
     <div class="outils-nav">
@@ -816,6 +816,28 @@ function vueProjets() {
     <section class="grille">${cartesProjets() || '<p class="vide">Aucun projet pour l\'instant.</p>'}</section>`;
 }
 
+/** Tickets que je suis sans les porter : j'en suis observateur, rapporteur ou nommé, mais ils ne font partie d'aucune de mes demandes. */
+function ticketsSuivis() {
+  return etat.tickets.filter((t) => t.origine === 'suivi' && t.responsable !== moi() && ticketOuvert(t, etat.etats) && !etat.demandeDuTicket.has(t.cle) && !etat.projetDuTicket.has(t.cle))
+    .sort((a, b) => String(b.maj_jira || '').localeCompare(String(a.maj_jira || '')));
+}
+function vueSuivis() {
+  const liste = ticketsSuivis();
+  const depuis = new Date(etat.vuesDepuis || 0).toISOString();
+  const rang = (t) => {
+    const e = etapeTicket(t, etat.etats);
+    const neuf = t.maj_jira && t.maj_jira > (etat.vues[t.cle] || depuis);
+    return `<div class="rang suivi ${neuf ? 'neuf-rang' : ''}" data-aller="ticket/${n(t.cle)}" tabindex="0">
+      <span class="cles"><span class="cle">${n(t.cle)}</span>${lienJira(t.cle, 'Jira')}</span>
+      <span class="resume">${n(t.resume || '')}<small>${avatar(t.responsable || '?')} ${n(t.responsable || 'Sans responsable')}</small></span>
+      <span class="masque-mobile">${pastilleEtape(e.etape, e.attente)}</span>
+      <time>${t.maj_jira ? n(ilYA(t.maj_jira)) : ''}</time></div>`;
+  };
+  const groupes = [['Demandes', liste.filter((t) => t.projet === 'NUMEVO')], ['Analyses', liste.filter((t) => t.projet === 'AMOA')], ['Autres', liste.filter((t) => t.projet !== 'NUMEVO' && t.projet !== 'AMOA')]].filter(([, l]) => l.length);
+  return `${entete('Suivis', `${liste.length} ticket${liste.length > 1 ? 's' : ''}`)}
+    ${groupes.map(([nom, l]) => `<div class="titre"><h2>${nom}</h2></div><section class="carte liste-tickets">${l.map(rang).join('')}</section>`).join('') || '<p class="vide">Aucun ticket suivi.</p>'}`;
+}
+
 function vueHors() {
   return `${entete('Hors tickets')}
     <section class="grille" style="margin-top:22px">${cartePerso()}</section>`;
@@ -1152,6 +1174,9 @@ async function panneauDemande(cle) {
 
 async function panneauTicket(cle) {
   try {
+    // Un ticket suivi ouvert n'est plus signalé comme nouveau
+    const suivi = etat.parCle.get(cle);
+    if (suivi && suivi.maj_jira && !etat.demandeDuTicket.has(cle)) { etat.vues[cle] = suivi.maj_jira; try { localStorage.setItem('atlas-vues', JSON.stringify(etat.vues)); } catch (e) { /* sans stockage, la marque reviendra */ } }
     const [tickets, notes, pieces, sortants, entrants] = await Promise.all([
       verifier(base.from('atlas_tickets').select('*').eq('cle', cle), 'Lecture du ticket'),
       verifier(base.from('atlas_notes').select('id,ticket_cle,date_note,auteur,provenance,texte').eq('ticket_cle', cle).order('date_note', { ascending: false }), 'Lecture des notes'),
@@ -1409,6 +1434,7 @@ function vueDeBase(hash) {
   if (hash.startsWith('#tableau')) return ['tableau', vueTableau];
   if (hash.startsWith('#projets')) return ['projets', vueProjets];
   if (hash.startsWith('#interlocuteurs')) return ['interlocuteurs', vueInterlocuteurs];
+  if (hash.startsWith('#suivis')) return ['suivis', vueSuivis];
   if (hash.startsWith('#hors')) return ['hors', vueHors];
   if (hash.startsWith('#tickets/regul')) return ['tickets/regul', vueTickets];
   if (hash.startsWith('#tickets')) return ['tickets', vueTickets];
