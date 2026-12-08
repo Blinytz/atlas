@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=32';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=32';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=32';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=32';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=33';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=33';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=33';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=33';
 
-const VERSION = '32';
+const VERSION = '33';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -1101,7 +1101,7 @@ function blocResume(sujet, derniereActivite = null) {
     ${sujet.synthese ? `<div><h3>Le sujet</h3><p>${n(sujet.synthese)}</p></div>` : ''}
     ${sujet.avancement ? `<div><h3>Où on en est</h3><p>${n(sujet.avancement)}</p></div>` : ''}
     ${lignes.length ? `<div><h3>À venir ou en attente</h3><ul>${lignes.map((l) => `<li>${n(l)}</li>`).join('')}</ul></div>` : ''}
-    ${sujet.synthese_maj ? `<small class="${perime ? 'perime' : 'doux'}">Résumé rédigé par Claude le ${dateCourte(sujet.synthese_maj)}${perime ? `. Le sujet a bougé depuis (${n(ilYA(derniereActivite))}) : résumé à rafraîchir` : ''}</small>` : ''}</div>`;
+    ${sujet.synthese_maj ? `<small class="${perime ? 'perime' : 'doux'}">Résumé rédigé par Claude le ${dateCourte(sujet.synthese_maj)}${perime ? `. Un commentaire ou une note est arrivé depuis (${n(ilYA(derniereActivite))}) : résumé à rafraîchir` : ''}</small>` : ''}</div>`;
 }
 
 /** Point d'avancement rédigé pour le métier, à coller dans le NUMEVO. */
@@ -1173,7 +1173,7 @@ async function panneauDemande(cle) {
       <button class="bouton second" data-action="fermer">Fermer</button></div>
 
     <div class="fiche"><div>
-    ${blocResume(d.sujet, d.derniereActivite)}
+    ${blocResume(d.sujet, (notes.find((x) => x.provenance !== 'claude' && x.provenance !== 'planner') || {}).date_note || null)}
     ${blocAvancementMetier(d)}
     ${[d.numevo, ...d.amoa].filter((t) => t && t.action_type).map((t) => `<div class="section">${carteAction(t, true)}</div>`).join('')}
     <div class="section carte">
