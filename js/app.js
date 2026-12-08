@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=29';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=29';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=29';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=29';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=30';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=30';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=30';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=30';
 
-const VERSION = '29';
+const VERSION = '30';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -18,7 +18,7 @@ const etat = {
   annuler: null, noteASupprimer: null, noteEnEdition: null, vues: {}, vuesDepuis: 0, anneau: null, vientDeCocher: null, origine: null, recap: null,
 };
 
-const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj,attendu,relance,criticite_proposee,criticite_motif';
+const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj,attendu,relance,criticite_proposee,criticite_motif,regul_faite_le';
 const NATURES = { projet: 'Projet', immersion: 'Immersion' };
 const FAMILLES = { filiale: 'Filiale', outil: 'Outil', etiquette: 'Étiquette' };
 
@@ -231,7 +231,7 @@ async function ouvrirApplication() {
 
 async function charger() {
   const depuis = new Date(Date.now() - 10 * 86400000).toISOString();
-  const [reglages, tickets, sujets, liaisons, taches, recents, personnesConnues] = await Promise.all([
+  const [reglages, tickets, sujets, liaisons, taches, recents, personnesConnues, derniersImports] = await Promise.all([
     verifier(base.from('atlas_reglages').select('cle,valeur'), 'Lecture des réglages'),
     toutLire('atlas_tickets', COLONNES_TICKET, 'cle'),
     toutLire('atlas_sujets', '*', 'cree_le,id'),
@@ -239,7 +239,9 @@ async function charger() {
     toutLire('atlas_taches', '*', 'cree_le,id'),
     verifier(base.from('atlas_notes').select('ticket_cle,date_note,auteur,texte').eq('provenance', 'jira').gte('date_note', depuis).order('date_note', { ascending: false }).limit(300), 'Lecture des nouveautés'),
     verifier(base.from('atlas_personnes').select('identifiant,nom'), 'Lecture des personnes'),
+    verifier(base.from('atlas_imports').select('date_import').order('date_import', { ascending: false }).limit(1), 'Lecture du dernier import'),
   ]);
+  etat.dernierImport = derniersImports[0] ? derniersImports[0].date_import : null;
   etat.noms = new Map(personnesConnues.map((x) => [x.identifiant, x.nom]));
   etat.reglages = Object.fromEntries(reglages.map((r) => [r.cle, r.valeur]));
   if (typeof etat.reglages.etats_geles === 'string') {
@@ -284,14 +286,24 @@ function aRegulariser() {
   // Un sujet est à moi dès que son NUMEVO ou un de ses AMOA est à mon nom : ses deux niveaux sont alors à régulariser
   const duSujet = (t) => { const d = etat.demandeDuTicket.get(t.cle); return Boolean(d && !d.sujet.suivi && ((d.numevo && d.numevo.cle === t.cle) || d.amoa.some((x) => x.cle === t.cle))); };
   const miens = etat.tickets.filter((t) => (t.projet === 'NUMEVO' || t.projet === 'AMOA') && (t.responsable === moi() || duSujet(t)) && ticketOuvert(t, etat.etats));
+  const reste = (t) => !regulFaite(t);
+  const statuts = etat.demandes.filter((d) => statutSuggere(d)).map((d) => d.numevo);
+  const jira = [...miens.filter((t) => (t.echeance && t.echeance < jour) || t.criticite == null), ...statuts];
   return {
-    retards: miens.filter((t) => t.echeance && t.echeance < jour),
-    sansCriticite: miens.filter((t) => t.criticite == null),
+    // Régularisations déclarées faites dans Jira, en attente du prochain import qui les confirmera ou les fera revenir
+    faites: [...new Map(jira.filter((t) => regulFaite(t)).map((t) => [t.cle, t])).values()],
+    retards: miens.filter((t) => t.echeance && t.echeance < jour).filter(reste),
+    sansCriticite: miens.filter((t) => t.criticite == null).filter(reste),
     // Toute demande non terminée doit avoir une prochaine action : sinon son NUMEVO est à régulariser
     sansAction: etat.demandes.filter((d) => !d.sujet.suivi && !d.finie && d.numevo && !etat.taches.some((t) => t.sujet_id === d.id && t.statut !== 'fait')).map((d) => d.numevo),
     // Le NUMEVO est resté à une étape antérieure à celle du sujet : son statut Jira est à corriger
-    statuts: etat.demandes.filter((d) => statutSuggere(d)).map((d) => d.numevo),
+    statuts: statuts.filter(reste),
   };
+}
+/** Une régularisation cochée reste « faite » jusqu'au prochain import, qui seul dit ce qu'il en est vraiment dans Jira. */
+function regulFaite(ticket) {
+  const t = (etat.parCle && etat.parCle.get(ticket.cle)) || ticket;
+  return Boolean(t.regul_faite_le && (!etat.dernierImport || Date.parse(t.regul_faite_le) > Date.parse(etat.dernierImport)));
 }
 /** Statut Jira à donner au NUMEVO quand le sujet a avancé plus loin que lui (d'après ses AMOA, ses tickets techniques ou un placement à la main). */
 function statutSuggere(d) {
@@ -887,7 +899,8 @@ function ticketsFiltres() {
   let regul = null;
   if (f.portee === 'regul') {
     const r = aRegulariser();
-    regul = new Set([...r.retards, ...r.sansCriticite, ...r.sansAction, ...r.statuts].map((t) => t.cle));
+    regul = new Set([...r.retards, ...r.sansCriticite, ...r.sansAction, ...r.statuts, ...r.faites].map((t) => t.cle));
+    etat.regulFaites = new Set(r.faites.map((t) => t.cle));
     etat.statuts = new Set(r.statuts.map((t) => t.cle));
     etat.sansAction = new Set(r.sansAction.map((t) => t.cle));
   }
@@ -931,6 +944,9 @@ function listeTickets() {
     return String(b.maj_jira || '').localeCompare(String(a.maj_jira || ''));
   });
   const enRegul = etat.filtresTickets.portee === 'regul';
+  // Les lignes déjà régularisées passent en bas de liste
+  const estFaite = (t) => Boolean(etat.regulFaites && etat.regulFaites.has(t.cle) && !(etat.sansAction && etat.sansAction.has(t.cle)));
+  if (enRegul) lignes.sort((a, b) => estFaite(a) - estFaite(b));
   const html = lignes.map((t) => {
     const e = etapeTicket(t, etat.etats);
     const d = etat.demandeDuTicket.get(t.cle);
@@ -940,11 +956,19 @@ function listeTickets() {
       const motifs = [retard ? `<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Échéance dépassée le ${dateCourte(t.echeance)}</span>` : '', t.criticite == null ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Criticité à donner</span>' : '', etat.sansAction && etat.sansAction.has(t.cle) ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Prochaine action à définir</span>' : '', etat.statuts && etat.statuts.has(t.cle) ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Statut Jira à corriger</span>' : ''].join('');
       const adresse = etat.reglages.jira_adresse ? n(etat.reglages.jira_adresse + encodeURIComponent(t.cle)) : '';
       const suggestions = suggestionsRegul(t, d, retard).map((x) => `<span>${x}</span>`).join('');
-      return `<div class="rang regul-rang" data-aller="ticket/${n(t.cle)}" tabindex="0">
+      const faite = estFaite(t);
+      const aJira = retard || t.criticite == null || (etat.statuts && etat.statuts.has(t.cle)) || (etat.regulFaites && etat.regulFaites.has(t.cle));
+      const jiraFait = Boolean(etat.regulFaites && etat.regulFaites.has(t.cle));
+      const coche = jiraFait
+        ? `<span class="tampon fait">${faite ? 'Fait' : 'Jira fait'}</span><button class="bouton second petit" data-action="regul-faite" data-cle="${n(t.cle)}">Annuler</button>`
+        : (aJira ? `<button class="bouton second petit" data-action="regul-faite" data-cle="${n(t.cle)}">Fait</button>` : '');
+      // Une fois la partie Jira cochée, il ne reste à l'écran que ce qui se règle dans Atlas
+      const motifsVisibles = jiraFait && !faite ? '<span class="cle" style="background:var(--retard-fond);color:var(--retard)">Prochaine action à définir</span>' : motifs;
+      return `<div class="rang regul-rang ${faite ? 'regul-faite' : ''}" data-aller="ticket/${n(t.cle)}" tabindex="0">
         <span class="cle">${n(t.cle)}</span>
-        <span class="resume">${n(t.resume || '')}<small>${motifs}</small>${suggestions ? `<small class="suggestions">${suggestions}</small>` : ''}</span>
+        <span class="resume">${n(t.resume || '')}<small>${motifsVisibles}</small>${suggestions && !faite ? `<small class="suggestions">${suggestions}</small>` : ''}</span>
         <span class="masque-mobile">${pastilleEtape(e.etape, e.attente)}</span>
-        ${adresse ? `<a class="bouton petit" href="${adresse}" target="_blank" rel="noopener noreferrer">Ouvrir dans Jira</a>` : ''}</div>`;
+        <span class="actions-regul">${adresse && !faite ? `<a class="bouton petit" href="${adresse}" target="_blank" rel="noopener noreferrer">Ouvrir dans Jira</a>` : ''}${coche}</span></div>`;
     }
     return `<div class="rang" data-aller="ticket/${n(t.cle)}" tabindex="0">
       <span class="cles"><span class="cle">${n(t.cle)}</span>${lienJira(t.cle, 'Jira')}</span>
@@ -1584,6 +1608,14 @@ document.addEventListener('click', (evenement) => {
       'importer': () => importer(action),
       'copier-export': async () => { await navigator.clipboard.writeText(adresseExport(etat.reglages[action.dataset.cle])); bulle('Adresse copiée'); },
       'note-rapide': () => ouvrirSaisie(),
+      'regul-faite': async () => {
+        const ticket = etat.parCle.get(action.dataset.cle);
+        if (!ticket) return;
+        const valeur = regulFaite(ticket) ? null : new Date().toISOString();
+        await verifier(base.from('atlas_tickets').update({ regul_faite_le: valeur }).eq('cle', ticket.cle), 'Régularisation');
+        ticket.regul_faite_le = valeur;
+        redessiner();
+      },
       'copier-reglage': async () => { await navigator.clipboard.writeText(etat.reglages[action.dataset.cle]); bulle('Requête copiée'); },
       'action-creer': async () => {
         const d = etat.demandes.find((x) => x.id === action.dataset.sujet);

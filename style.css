@@ -355,6 +355,11 @@ details > summary { cursor: pointer; font-weight: 600; }
 .rang time { font-size: 13px; color: var(--encre-douce); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rang time.retard { color: #fff; }
 .rang.regul-rang { grid-template-columns: 124px minmax(0, 1fr) auto auto; }
+.actions-regul { display: flex; align-items: center; gap: 8px; }
+.rang.regul-faite > .cle, .rang.regul-faite .resume, .rang.regul-faite .masque-mobile { opacity: .45; }
+.rang.regul-faite .resume { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--encre) 35%, transparent); }
+.rang.regul-faite .resume small { text-decoration: none; }
+.tampon.fait { background: #cfe9d6; color: #1c5a33; }
 .rang.regul-rang .resume small { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 3px; }
 .rang.regul-rang .resume small.suggestions { flex-direction: column; gap: 3px; margin-top: 6px; white-space: normal; color: var(--encre); font-size: 13px; }
 .rang.regul-rang .resume small.suggestions .bouton { margin-left: 6px; }
