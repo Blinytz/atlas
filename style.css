@@ -516,3 +516,6 @@ label.case { display: flex; align-items: center; gap: 6px; }
 .fil button.arrive { box-shadow: inset 3px 0 0 var(--retard, #e0523f); }
 .fil.historique-fil { max-width: 900px; padding: 10px; }
 .fil.historique-fil button { padding: 10px 10px; }
+/* Sur l'accueil, les fils restent courts et défilent, pour ne pas repousser les blocs suivants */
+.cote .routine, .cote .fil { max-height: 250px; overflow-y: auto; scrollbar-width: thin; padding-right: 4px; margin-bottom: 10px; }
+.cote .routine > time { position: sticky; top: 0; background: var(--terre); padding-bottom: 4px; z-index: 1; }
