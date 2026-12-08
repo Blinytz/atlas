@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=33';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=33';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=33';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=33';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=34';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=34';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=34';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=34';
 
-const VERSION = '33';
+const VERSION = '34';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -1094,14 +1094,13 @@ function ouvrirPanneau(html) {
 
 /** Résumé rédigé par Claude : le sujet, où on en est, ce qui vient ou qui est attendu. */
 function blocResume(sujet, derniereActivite = null) {
-  const perime = Boolean(sujet.synthese_maj && derniereActivite && Date.parse(derniereActivite) > Date.parse(sujet.synthese_maj));
   const lignes = String(sujet.a_venir || '').split('\n').map((l) => l.replace(/^[-•]\s*/, '').trim()).filter(Boolean);
   if (!sujet.synthese && !sujet.avancement && !lignes.length) return '<div class="section carte resume-ia"><div><h3>Résumé</h3><p class="doux">Pas encore rédigé.</p></div></div>';
   return `<div class="section carte resume-ia">
     ${sujet.synthese ? `<div><h3>Le sujet</h3><p>${n(sujet.synthese)}</p></div>` : ''}
     ${sujet.avancement ? `<div><h3>Où on en est</h3><p>${n(sujet.avancement)}</p></div>` : ''}
     ${lignes.length ? `<div><h3>À venir ou en attente</h3><ul>${lignes.map((l) => `<li>${n(l)}</li>`).join('')}</ul></div>` : ''}
-    ${sujet.synthese_maj ? `<small class="${perime ? 'perime' : 'doux'}">Résumé rédigé par Claude le ${dateCourte(sujet.synthese_maj)}${perime ? `. Un commentaire ou une note est arrivé depuis (${n(ilYA(derniereActivite))}) : résumé à rafraîchir` : ''}</small>` : ''}</div>`;
+    ${sujet.synthese_maj ? `<small class="doux">Résumé du ${dateCourte(sujet.synthese_maj)}</small>` : ''}</div>`;
 }
 
 /** Point d'avancement rédigé pour le métier, à coller dans le NUMEVO. */
