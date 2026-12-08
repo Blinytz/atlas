@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=26';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=26';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=26';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=26';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=27';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=27';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=27';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=27';
 
-const VERSION = '26';
+const VERSION = '27';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -314,6 +314,7 @@ function afficherNav(actif) {
     </div>
     <label class="recherche">${icone('loupe')}<input type="search" id="recherche" placeholder="Chercher un ticket, une note" aria-label="Recherche" autocomplete="off"><kbd>Ctrl K</kbd></label>
     <div class="outils-nav">
+      <button class="outil" data-action="note-rapide" title="Note rapide (touche N)" aria-label="Note rapide"><b aria-hidden="true">+</b></button>
       <a class="outil alerte ${actif === 'tickets/regul' ? 'ici' : ''}" href="#tickets/regul" title="À régulariser" aria-label="À régulariser${total ? ` : ${total}` : ''}">${icone('regul')}${total ? `<span class="compte">${total}</span>` : ''}</a>
       <a class="outil ${actif === 'import' ? 'ici' : ''}" href="#import" title="Importer Jira" aria-label="Importer Jira">${icone('import')}</a>
       <button class="outil" data-action="theme" title="Jour ou nuit" aria-label="Jour ou nuit">${icone('theme')}</button>
@@ -474,6 +475,7 @@ function carteDemande(d, filtres = [], depuis = null) {
       <div class="sous-segs"><span>${d.rang + 1} sur 7</span><span>${d.derniereActivite ? `a bougé ${n(ilYA(d.derniereActivite))}` : ''}</span></div>
       <div class="cles">${amoa}${tech}${lienJira(d.cle)}</div>
       ${main}
+      ${d.sujet.avancement_metier && !d.finie ? '<div class="marque envoi">Avancement à envoyer au métier</div>' : ''}
       ${d.finie ? '' : blocProchaine(d.id)}
       ${pucesGroupes(d, filtres, ['outil', 'etiquette'])}
     </div>
@@ -691,7 +693,7 @@ function miniDemande(d, parEtape) {
   const tampon = tamponDemande(d);
   return `<article class="mini ${tampon.attend ? 'attend' : ''} ${tampon.gelee ? 'gelee' : ''}" ${parEtape ? 'draggable="true"' : ''} data-sujet="${d.id}" data-aller="demande/${n(d.cle)}" tabindex="0">
     ${puceNumevo(d)}<p>${n(d.titre)}</p>
-    <div class="pied">${parEtape ? '' : `<b class="teinte t${d.rang + 1}">${n(d.etape)}</b>`}${tampon.html}${((p) => (p ? etiquetteEcheance(p.echeance, p.retard) : ''))(prochaineAction(d.id))}${parEtape && d.origineEtape === 'main' ? '<span>placée à la main</span>' : ''}</div></article>`;
+    <div class="pied">${parEtape ? '' : `<b class="teinte t${d.rang + 1}">${n(d.etape)}</b>`}${tampon.html}${d.sujet.avancement_metier && !d.finie ? '<span class="tampon envoi">À envoyer</span>' : ''}${((p) => (p ? etiquetteEcheance(p.echeance, p.retard) : ''))(prochaineAction(d.id))}${parEtape && d.origineEtape === 'main' ? '<span>placée à la main</span>' : ''}</div></article>`;
 }
 
 function vueTableau() {
@@ -1200,7 +1202,7 @@ function vueImport() {
   const cles = Object.keys(etat.reglages).filter((cle) => cle.startsWith('jql_') && etat.reglages[cle]).sort((a, b) => (a in libelles ? 0 : 1) - (b in libelles ? 0 : 1) || a.localeCompare(b));
   const requetes = cles.map((cle) => `
     <div class="requete"><strong>${n(libelles[cle] || cle.slice(4).replace(/_/g, ' '))}</strong><code>${n(etat.reglages[cle])}</code>
-      <div class="boutons">${adresseExport(etat.reglages[cle]) ? `<a class="bouton petit" href="${n(adresseExport(etat.reglages[cle]))}" target="_blank" rel="noopener noreferrer">Télécharger l'export</a>` : ''}<button type="button" class="bouton second petit" data-action="copier-reglage" data-cle="${cle}">Copier</button></div></div>`).join('');
+      <div class="boutons">${adresseRecherche(etat.reglages[cle]) ? `<a class="bouton petit" href="${n(adresseRecherche(etat.reglages[cle]))}" target="_blank" rel="noopener noreferrer">Ouvrir dans Jira</a>` : ''}${adresseExport(etat.reglages[cle]) ? `<button type="button" class="bouton second petit" data-action="copier-export" data-cle="${cle}">Copier l'adresse du CSV</button>` : ''}<button type="button" class="bouton second petit" data-action="copier-reglage" data-cle="${cle}">Copier</button></div></div>`).join('');
   return `${entete('Importer Jira')}
     <div id="recap-import">${recapImport()}</div>
     <div class="pile">
@@ -1220,6 +1222,11 @@ function vueImport() {
 /** Adresse qui renvoie directement le CSV Jira (tous les champs) d'une requête. Le réglage jira_export permet un autre modèle, avec {jql}. */
 function adresseExport(jql) {
   const modele = etat.reglages.jira_export || (etat.reglages.jira_adresse ? `${etat.reglages.jira_adresse.replace(/browse\/?$/, '')}sr/jira.issueviews:searchrequest-csv-all-fields/temp/SearchRequest.csv?jqlQuery={jql}` : '');
+  return modele ? modele.replace('{jql}', encodeURIComponent(jql)) : '';
+}
+/** Adresse de la recherche Jira pour une requête (page ordinaire, d'où l'on exporte). Le réglage jira_recherche permet un autre modèle, avec {jql}. */
+function adresseRecherche(jql) {
+  const modele = etat.reglages.jira_recherche || (etat.reglages.jira_adresse ? `${etat.reglages.jira_adresse.replace(/browse\/?$/, '')}issues/?jql={jql}` : '');
   return modele ? modele.replace('{jql}', encodeURIComponent(jql)) : '';
 }
 /** Une sauvegarde complète de la base est prise chaque semaine, à l'ouverture d'Atlas. Elle ne doit jamais bloquer l'application. */
@@ -1538,6 +1545,8 @@ document.addEventListener('click', (evenement) => {
       },
       'tickets-effacer': () => { etat.filtresTickets = { portee: 'tous', projet: '', theme: '', ouverts: false }; etat.recherche = null; etat.texteRecherche = ''; etat.infoRecherche = ''; if (location.hash !== '#tickets') location.hash = '#tickets'; else dessinerFond(); },
       'importer': () => importer(action),
+      'copier-export': async () => { await navigator.clipboard.writeText(adresseExport(etat.reglages[action.dataset.cle])); bulle('Adresse copiée'); },
+      'note-rapide': () => ouvrirSaisie(),
       'copier-reglage': async () => { await navigator.clipboard.writeText(etat.reglages[action.dataset.cle]); bulle('Requête copiée'); },
       'action-creer': async () => {
         const d = etat.demandes.find((x) => x.id === action.dataset.sujet);
@@ -1605,7 +1614,37 @@ document.addEventListener('click', (evenement) => {
   if (bouton) location.hash = `#${bouton.dataset.aller}`;
 });
 
+/** Saisie rapide : "486 Etienne a répondu" range la note sur le NUMEVO-486 sans ouvrir sa fiche. */
+function lireSaisie(texte) {
+  const m = String(texte).match(/^\s*(?:numevo[\s-]*)?(\d{1,5})\b[\s,;.-]*([\s\S]*)$/i);
+  if (!m) return { d: null, texte: String(texte).trim() };
+  const d = etat.demandes.find((x) => String(x.cle).split('-')[1] === m[1]) || null;
+  return { d, texte: m[2].trim() };
+}
+function ouvrirSaisie() {
+  let boite = $('#saisie');
+  if (!boite) {
+    boite = document.createElement('dialog');
+    boite.id = 'saisie';
+    boite.innerHTML = '<form data-form="note-rapide"><input type="text" name="texte" placeholder="486 Etienne a répondu" aria-label="Note rapide, numéro du NUMEVO puis texte" autocomplete="off" required><div class="cible" aria-live="polite"></div><div class="boutons"><button class="bouton" type="submit">Ajouter la note</button><button class="bouton second" type="button" data-action="saisie-fermer">Annuler</button></div></form>';
+    document.body.append(boite);
+    boite.querySelector('input').addEventListener('input', (e) => {
+      const { d } = lireSaisie(e.target.value);
+      boite.querySelector('.cible').innerHTML = d ? `${puceNumevo(d)}<span>${n(d.titre)}</span>` : '';
+    });
+    boite.addEventListener('click', (e) => { if (e.target === boite || e.target.closest('[data-action="saisie-fermer"]')) boite.close(); });
+  }
+  boite.querySelector('input').value = '';
+  boite.querySelector('.cible').innerHTML = '';
+  boite.showModal();
+}
+
 document.addEventListener('keydown', (evenement) => {
+  if (evenement.key.toLowerCase() === 'n' && !evenement.ctrlKey && !evenement.metaKey && !evenement.altKey && !evenement.target.closest('input, textarea, select, [contenteditable]') && !$('#application').hidden) {
+    evenement.preventDefault();
+    ouvrirSaisie();
+    return;
+  }
   if ((evenement.ctrlKey || evenement.metaKey) && evenement.key.toLowerCase() === 'k') {
     evenement.preventDefault();
     const champ = $('#recherche');
@@ -1641,6 +1680,15 @@ document.addEventListener('submit', (evenement) => {
       await verifier(base.from('atlas_notes').update({ texte }).eq('id', formulaire.dataset.id).neq('provenance', 'jira'), 'Modification de la note');
       etat.noteEnEdition = null;
       bulle('Note modifiée');
+      router();
+    } else if (type === 'note-rapide') {
+      const { d, texte } = lireSaisie(formulaire.elements.texte.value);
+      if (!d) { bulle('Commence par le numéro du NUMEVO', true); return; }
+      if (!texte) { bulle('Il manque le texte de la note', true); return; }
+      const maintenant = new Date().toISOString();
+      await verifier(base.from('atlas_notes').insert({ ticket_cle: null, sujet_id: d.id, date_note: maintenant, auteur: moi() || null, provenance: 'saisie', texte, empreinte: empreinte(`${maintenant}|${texte}`) }), 'Enregistrement de la note');
+      $('#saisie').close();
+      bulle(`Note ajoutée au ${d.cle}`);
       router();
     } else if (type === 'note') {
       const texte = formulaire.elements.texte.value.trim();
