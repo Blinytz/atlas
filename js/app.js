@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=42';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=42';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=42';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=42';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=43';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=43';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=43';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=43';
 
-const VERSION = '42';
+const VERSION = '43';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -821,6 +821,16 @@ function interlocuteurs() {
     const aVenir = (prevus.get(nom) || []).sort((a, b) => String(a.tache.echeance || '9').localeCompare(String(b.tache.echeance || '9')));
     return { nom, sujets, prevus: aVenir, due: sujets.some((x) => x.attente.due) };
   }).sort((a, b) => b.due - a.due || b.sujets.length - a.sujets.length || b.prevus.length - a.prevus.length || a.nom.localeCompare(b.nom, 'fr'));
+}
+/** Copie un texte en deux formats : texte brut, et HTML où les adresses deviennent des liens cliquables (pour les messageries). */
+async function copierRiche(texte) {
+  const html = n(texte).replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}">${u}</a>`).replace(/\n/g, '<br>');
+  try {
+    await navigator.clipboard.write([new ClipboardItem({
+      'text/plain': new Blob([texte], { type: 'text/plain' }),
+      'text/html': new Blob([`<div>${html}</div>`], { type: 'text/html' }),
+    })]);
+  } catch { await navigator.clipboard.writeText(texte); }
 }
 /** Message de relance groupé, en phrases : pour chaque sujet, le numéro, le paragraphe rédigé (contexte et question) et le lien Jira. */
 function messageRelance(nom, sujets) {
@@ -1797,10 +1807,10 @@ document.addEventListener('click', (evenement) => {
       'copier-relance': async () => {
         const fiche = interlocuteurs().find((x) => x.nom === action.dataset.nom);
         if (!fiche) return;
-        await navigator.clipboard.writeText(messageRelance(fiche.nom, fiche.sujets));
+        await copierRiche(messageRelance(fiche.nom, fiche.sujets));
         bulle('Relance copiée');
       },
-      'copier-message': async () => { await navigator.clipboard.writeText((etat.parCle.get(action.dataset.cle) || {}).action_message || ''); bulle('Message copié'); },
+      'copier-message': async () => { await copierRiche((etat.parCle.get(action.dataset.cle) || {}).action_message || ''); bulle('Message copié'); },
     };
     if (actions[action.dataset.action]) { evenement.stopPropagation(); tenter(actions[action.dataset.action]); return; }
   }
