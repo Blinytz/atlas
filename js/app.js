@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=39';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=39';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=39';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=39';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=40';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=40';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=40';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=40';
 
-const VERSION = '39';
+const VERSION = '40';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -277,6 +277,11 @@ function construire() {
   etat.demandes = etat.sujets
     .filter((s) => s.nature === 'demande' && s.numevo_cle && !s.clos)
     .map((s) => vueDemande(s, parSujet.get(s.id) || [], etat.etats));
+  // Une même étiquette écrite avec des casses différentes (IMPULSE, Impulse) ne fait qu'un groupe : la première graphie rencontrée sert pour toutes
+  const graphies = new Map();
+  for (const d of etat.demandes) {
+    d.groupes.etiquette = [...new Set(d.groupes.etiquette.map((e) => { const cle = e.toLowerCase(); if (!graphies.has(cle)) graphies.set(cle, e); return graphies.get(cle); }))];
+  }
   etat.parNumevo = new Map(etat.demandes.map((d) => [d.cle, d]));
   etat.demandeDuTicket = new Map();
   for (const d of etat.demandes) for (const t of [d.numevo, ...d.amoa, ...d.techniques]) if (t && !etat.demandeDuTicket.has(t.cle)) etat.demandeDuTicket.set(t.cle, d);
@@ -550,8 +555,11 @@ function ligneTache(t, { contexte = false } = {}) {
   const prevue = t.jour_prevu === jour;
   return `<li class="tache ${faite ? 'faite' : ''} ${etat.vientDeCocher === t.id ? 'vient' : ''}">
     <button class="coche" data-action="tache-cocher" data-id="${t.id}" aria-label="${faite ? 'Rouvrir' : 'Terminer'} la tâche"></button>
-    <span class="nom">${n(t.titre)}${chip}</span>
+    ${etat.tacheEnEdition === t.id
+    ? `<form class="edition-tache" data-form="tache-titre" data-id="${t.id}"><input name="titre" value="${n(t.titre)}" aria-label="Intitulé de la tâche" required><button class="bouton petit" type="submit">Enregistrer</button><button class="bouton second petit" type="button" data-action="tache-edition-annuler">Annuler</button></form>`
+    : `<span class="nom">${n(t.titre)}${chip}</span>`}
     <span class="outils">
+      ${faite || etat.tacheEnEdition === t.id ? '' : `<button class="bouton second petit" data-action="tache-modifier" data-id="${t.id}">Modifier</button>`}
       ${faite ? '' : `<button class="bouton second petit" data-action="tache-jour" data-id="${t.id}">${prevue ? 'Plus tard' : 'Aujourd\'hui'}</button>`}
       ${!faite && t.echeance && t.echeance <= jour ? `<button class="bouton second petit" data-action="tache-reporter" data-id="${t.id}" data-report="semaine">+1 semaine</button><button class="bouton second petit" data-action="tache-reporter" data-id="${t.id}" data-report="lundi">Lundi</button>` : ''}
       <input type="date" class="date-tache" data-echeance="${t.id}" value="${n(t.echeance || '')}" aria-label="Échéance de la tâche" title="Échéance">
@@ -795,8 +803,24 @@ function interlocuteurs() {
       parNom.get(nom).push({ d, attente, porteur, direct: personnes(attente.qui).includes(nom) });
     }
   }
-  return [...parNom.entries()].map(([nom, sujets]) => ({ nom, sujets: sujets.sort((a, b) => b.attente.jours - a.attente.jours), due: sujets.some((x) => x.attente.due) }))
-    .sort((a, b) => b.due - a.due || b.sujets.length - a.sujets.length || a.nom.localeCompare(b.nom, 'fr'));
+  // Prévu : mes tâches à venir qui visent quelqu'un qui n'a pas encore la main sur le sujet
+  const prevus = new Map();
+  for (const t of etat.taches) {
+    if (t.statut === 'fait' || !t.personne || !t.sujet_id) continue;
+    const d = etat.demandes.find((x) => x.id === t.sujet_id);
+    if (!d || d.finie || estGelee(d)) continue;
+    for (const nom of personnes(t.personne)) {
+      if ((parNom.get(nom) || []).some((x) => x.d.id === d.id)) continue;
+      if (!prevus.has(nom)) prevus.set(nom, []);
+      prevus.get(nom).push({ d, tache: t });
+    }
+  }
+  const noms = new Set([...parNom.keys(), ...prevus.keys()]);
+  return [...noms].map((nom) => {
+    const sujets = (parNom.get(nom) || []).sort((a, b) => b.attente.jours - a.attente.jours);
+    const aVenir = (prevus.get(nom) || []).sort((a, b) => String(a.tache.echeance || '9').localeCompare(String(b.tache.echeance || '9')));
+    return { nom, sujets, prevus: aVenir, due: sujets.some((x) => x.attente.due) };
+  }).sort((a, b) => b.due - a.due || b.sujets.length - a.sujets.length || b.prevus.length - a.prevus.length || a.nom.localeCompare(b.nom, 'fr'));
 }
 /** Message de relance groupé, en phrases : pour chaque sujet, le numéro, le paragraphe rédigé (contexte et question) et le lien Jira. */
 function messageRelance(nom, sujets) {
@@ -810,13 +834,16 @@ function vueInterlocuteurs() {
   const liste = interlocuteurs();
   const seuil = seuilRelance();
   const reglage = `<label class="reglage">Relancer après <input type="number" min="1" max="60" value="${seuil}" data-reglage="relance_jours" aria-label="Délai de relance en jours ouvrés"> jours ouvrés</label>`;
-  const cartes = liste.map(({ nom, sujets, due }) => `<article class="carte interlocuteur ${due ? 'due' : ''}">
-      <div class="tete">${avatar(nom)}<h3>${n(nom)}</h3><span>${sujets.length} sujet${sujets.length > 1 ? 's' : ''}</span>${due ? '<span class="tampon relance">À relancer</span>' : ''}</div>
-      <div class="sujets">${sujets.map(({ d, attente, porteur, direct }) => `<div class="attente ${attente.due ? 'due' : ''}" data-aller="demande/${n(d.cle)}" tabindex="0">
+  const cartes = liste.map(({ nom, sujets, prevus, due }) => `<article class="carte interlocuteur ${due ? 'due' : ''}">
+      <div class="tete">${avatar(nom)}<h3>${n(nom)}</h3><span>${sujets.length ? `${sujets.length} en attente` : ''}${sujets.length && prevus.length ? ', ' : ''}${prevus.length ? `${prevus.length} prévu${prevus.length > 1 ? 's' : ''}` : ''}</span>${due ? '<span class="tampon relance">À relancer</span>' : ''}</div>
+      ${sujets.length ? `<div class="sujets">${sujets.map(({ d, attente, porteur, direct }) => `<div class="attente ${attente.due ? 'due' : ''}" data-aller="demande/${n(d.cle)}" tabindex="0">
         ${puceNumevo(d)}<span class="quoi"><b>${n(d.titre)}</b><small>${n((porteur && (porteur.attendu || porteur.action_objet)) || '')}${direct ? '' : ` (côté ${n(attente.qui)})`}</small></span>
-        <time class="${attente.due ? 'retard' : ''}">${attente.jours} j ouvrés</time>${lienJira(d.cle)}</div>`).join('')}</div>
-      <details><summary>Message de relance</summary><div class="message">${n(messageRelance(nom, sujets))}</div></details>
-      <div class="boutons"><button class="bouton" data-action="copier-relance" data-nom="${n(nom)}">Copier la relance</button><button class="bouton second" data-action="relance-faite" data-nom="${n(nom)}">Relance faite</button></div>
+        <time class="${attente.due ? 'retard' : ''}">${attente.jours} j ouvrés</time>${lienJira(d.cle)}</div>`).join('')}</div>` : ''}
+      ${prevus.length ? `<h4 class="titre-prevus">Prévu</h4><div class="sujets prevus">${prevus.map(({ d, tache }) => `<div class="attente prevue" data-aller="demande/${n(d.cle)}" tabindex="0">
+        ${puceNumevo(d)}<span class="quoi"><b>${n(tache.titre)}</b><small>${n(d.titre)}</small></span>
+        <time>${tache.echeance ? n(jourCourt(tache.echeance)) : ''}</time>${lienJira(d.cle)}</div>`).join('')}</div>` : ''}
+      ${sujets.length ? `<details><summary>Message de relance</summary><div class="message">${n(messageRelance(nom, sujets))}</div></details>
+      <div class="boutons"><button class="bouton" data-action="copier-relance" data-nom="${n(nom)}">Copier la relance</button><button class="bouton second" data-action="relance-faite" data-nom="${n(nom)}">Relance faite</button></div>` : ''}
     </article>`).join('');
   return `${entete('Interlocuteurs', '', reglage)}
     <section class="pile-large">${cartes || '<p class="vide">Tu n\'attends personne en ce moment.</p>'}</section>`;
@@ -1643,6 +1670,8 @@ document.addEventListener('click', (evenement) => {
         return majTache(id, { jour_prevu: aujourdhui() });
       },
       'contrat-laisser': () => tache && majTache(id, { contrat: false }),
+      'tache-modifier': () => { etat.tacheEnEdition = id; redessiner(); const champ = $('.edition-tache input'); if (champ) { champ.focus(); champ.select(); } },
+      'tache-edition-annuler': () => { etat.tacheEnEdition = null; redessiner(); },
       'tache-reporter': () => {
         if (!tache) return null;
         const avant = tache.echeance;
@@ -1838,6 +1867,13 @@ document.addEventListener('submit', (evenement) => {
   const type = formulaire.dataset.form;
   tenter(async () => {
     if (type === 'tache') await ajouterTache(formulaire);
+    else if (type === 'tache-titre') {
+      const titre = formulaire.elements.titre.value.trim();
+      const tache = etat.taches.find((x) => x.id === formulaire.dataset.id);
+      etat.tacheEnEdition = null;
+      // Un intitulé modifié peut viser quelqu'un d'autre : le rattachement à une personne est refait par la routine
+      if (tache && titre && titre !== tache.titre) await majTache(tache.id, { titre, personne: null }); else redessiner();
+    }
     else if (type === 'chantier') {
       const crees = await verifier(base.from('atlas_sujets').insert({ titre: formulaire.elements.titre.value.trim(), nature: formulaire.elements.nature.value }).select(), 'Création du chantier');
       etat.sujets.push(...crees);

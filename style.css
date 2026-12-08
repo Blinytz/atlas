@@ -519,3 +519,9 @@ label.case { display: flex; align-items: center; gap: 6px; }
 /* Sur l'accueil, les fils restent courts et défilent, pour ne pas repousser les blocs suivants */
 .cote .routine, .cote .fil { max-height: 250px; overflow-y: auto; scrollbar-width: thin; padding-right: 4px; margin-bottom: 10px; }
 .cote .routine > time { position: sticky; top: 0; background: var(--terre); padding-bottom: 4px; z-index: 1; }
+
+/* Tâche en cours de modification, et sujets prévus chez un interlocuteur */
+.edition-tache { display: flex; flex: 1; gap: 6px; align-items: center; min-width: 0; }
+.edition-tache input { flex: 1; min-width: 0; font: inherit; padding: 6px 10px; border-radius: 10px; border: 2px solid var(--encre); background: var(--terre); color: inherit; }
+.titre-prevus { font-size: 12.5px; font-weight: 600; color: var(--encre-douce); margin: 12px 0 6px; }
+.attente.prevue { background: transparent; border: 1.5px dashed color-mix(in srgb, var(--encre) 22%, transparent); }
