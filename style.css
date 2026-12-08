@@ -511,3 +511,8 @@ label.case { display: flex; align-items: center; gap: 6px; }
 .pile-large .ligne-routine { grid-template-columns: 150px minmax(0, 1fr); align-items: start; gap: 12px; }
 @media (max-width: 700px) { .pile-large .ligne-routine { grid-template-columns: 1fr; gap: 4px; } }
 .pile-large.historique { grid-template-columns: minmax(0, 900px); }
+
+/* Commentaires arrivés avec le dernier import, et historique complet */
+.fil button.arrive { box-shadow: inset 3px 0 0 var(--retard, #e0523f); }
+.fil.historique-fil { max-width: 900px; padding: 10px; }
+.fil.historique-fil button { padding: 10px 10px; }

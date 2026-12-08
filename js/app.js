@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=37';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=37';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=37';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=37';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=38';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=38';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=38';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=38';
 
-const VERSION = '37';
+const VERSION = '38';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -237,9 +237,9 @@ async function charger() {
     toutLire('atlas_sujets', '*', 'cree_le,id'),
     toutLire('atlas_sujet_tickets', 'sujet_id,ticket_cle,role', 'sujet_id,ticket_cle'),
     toutLire('atlas_taches', '*', 'cree_le,id'),
-    verifier(base.from('atlas_notes').select('ticket_cle,date_note,auteur,texte').eq('provenance', 'jira').gte('date_note', depuis).order('date_note', { ascending: false }).limit(300), 'Lecture des nouveautés'),
+    verifier(base.from('atlas_notes').select('ticket_cle,date_note,auteur,texte,cree_le').eq('provenance', 'jira').order('date_note', { ascending: false }).limit(500), 'Lecture des nouveautés'),
     verifier(base.from('atlas_personnes').select('identifiant,nom'), 'Lecture des personnes'),
-    verifier(base.from('atlas_imports').select('date_import').order('date_import', { ascending: false }).limit(1), 'Lecture du dernier import'),
+    verifier(base.from('atlas_imports').select('date_import').order('date_import', { ascending: false }).limit(2), 'Lecture du dernier import'),
     verifier(base.from('atlas_messages').select('id,date_msg,texte,sujet_id,ticket_cle').eq('type', 'routine').order('date_msg', { ascending: false }).limit(600), 'Lecture des routines'),
   ]);
   // Une routine = toutes les lignes écrites au même instant
@@ -249,6 +249,8 @@ async function charger() {
     if (derniere && derniere.date === l.date_msg) derniere.lignes.push(l); else etat.routines.push({ date: l.date_msg, lignes: [l] });
   }
   etat.dernierImport = derniersImports[0] ? derniersImports[0].date_import : null;
+  etat.importPrecedent = derniersImports[1] ? derniersImports[1].date_import : null;
+  etat.commentaires = null;
   etat.noms = new Map(personnesConnues.map((x) => [x.identifiant, x.nom]));
   etat.reglages = Object.fromEntries(reglages.map((r) => [r.cle, r.valeur]));
   if (typeof etat.reglages.etats_geles === 'string') {
@@ -625,18 +627,10 @@ function vueAujourdhui() {
   };
   const cartesActions = actions.filter(aFaire).map((t) => carteAction(t)).join('');
 
-  const dejaVues = new Set();
-  const fil = etat.recents.filter((r) => {
-    const d = etat.demandeDuTicket.get(r.ticket_cle);
-    if (!d || r.auteur === moi() || dejaVues.has(d.cle)) return false;
-    dejaVues.add(d.cle);
-    return true;
-  }).slice(0, 7).map((r) => {
-    const d = etat.demandeDuTicket.get(r.ticket_cle);
-    return `<button data-aller="${d ? `demande/${n(d.cle)}` : `ticket/${n(r.ticket_cle)}`}">
-      ${avatar(r.auteur)}<span class="qui"><b>${n(nomDe(r.auteur) || 'Inconnu')}</b>${d ? puceNumevo(d) : `<span class="cle">${n(r.ticket_cle)}</span>`}<time>${n(ilYA(r.date_note))}</time></span>
-      <p>${n(texteBrut(r.texte, 110))}</p></button>`;
-  }).join('');
+  // Commentaires des autres sur mes demandes et mes suivis : tous ceux arrivés avec le dernier import, et au moins les dix derniers
+  const commentaires = etat.recents.filter((x) => etat.demandeDuTicket.has(x.ticket_cle) && x.auteur !== moi());
+  const arrives = commentaires.filter((x) => estArrive(x)).length;
+  const fil = commentaires.slice(0, Math.max(10, arrives)).map((x) => ligneCommentaire(x)).join('');
 
   const r = aRegulariser();
   const lundi = new Date(); lundi.setDate(lundi.getDate() - ((lundi.getDay() + 6) % 7));
@@ -665,7 +659,8 @@ function vueAujourdhui() {
       <aside class="cote">
         ${etat.routines.length ? `<section class="carte bloc"><h2>Ça a bougé</h2>${blocRoutine(etat.routines[0])}
           ${etat.routines.length > 1 ? '<a class="bouton second" href="#routines">Voir plus</a>' : ''}</section>` : ''}
-        <section class="carte bloc"><h2>Derniers commentaires</h2><div class="fil">${fil || '<p class="doux" style="margin:0">Rien de neuf sur tes demandes depuis dix jours.</p>'}</div></section>
+        <section class="carte bloc"><h2>Derniers commentaires</h2><div class="fil">${fil || '<p class="doux" style="margin:0">Aucun commentaire.</p>'}</div>
+          ${commentaires.length ? '<a class="bouton second" href="#commentaires">Voir plus</a>' : ''}</section>
         ${r.retards.length + r.sansCriticite.length + r.sansAction.length + r.statuts.length ? `<section class="carte bloc regul"><h2>À régulariser</h2>
           <ul><li><b>${r.retards.length}</b>échéance${r.retards.length > 1 ? 's' : ''} dépassée${r.retards.length > 1 ? 's' : ''}</li><li><b>${r.sansCriticite.length}</b>criticité${r.sansCriticite.length > 1 ? 's' : ''} à donner</li>${r.sansAction.length ? `<li><b>${r.sansAction.length}</b>demande${r.sansAction.length > 1 ? 's' : ''} sans prochaine action</li>` : ''}${r.statuts.length ? `<li><b>${r.statuts.length}</b>statut${r.statuts.length > 1 ? 's' : ''} Jira à corriger</li>` : ''}</ul>
           <a class="bouton" href="#tickets/regul">Voir la liste</a></section>` : ''}
@@ -890,6 +885,37 @@ function vueSuivis() {
       <span class="masque-mobile">${pastilleEtape(e.etape, e.attente)}</span>
       <time>${t.maj_jira ? n(ilYA(t.maj_jira)) : ''}</time></div>`;
   }).join('')}</section>` : ''}`;
+}
+
+/** Un commentaire est « arrivé » quand il est entré dans Atlas avec le dernier import. */
+function estArrive(x) {
+  return Boolean(etat.importPrecedent && x.cree_le && Date.parse(x.cree_le) > Date.parse(etat.importPrecedent));
+}
+function ligneCommentaire(x, longueur = 110) {
+  const d = etat.demandeDuTicket.get(x.ticket_cle);
+  return `<button class="${estArrive(x) ? 'arrive' : ''}" data-aller="${d ? `demande/${n(d.cle)}` : `ticket/${n(x.ticket_cle)}`}">
+      ${avatar(x.auteur)}<span class="qui"><b>${n(nomDe(x.auteur) || 'Inconnu')}</b>${d ? puceNumevo(d) : `<span class="cle">${n(x.ticket_cle)}</span>`}${d && d.cle !== x.ticket_cle ? `<span class="cle">${n(x.ticket_cle)}</span>` : ''}<time>${n(ilYA(x.date_note))}</time></span>
+      <p>${n(texteBrut(x.texte, longueur))}</p></button>`;
+}
+/** Historique complet des commentaires des autres sur mes demandes, chargé par pages. */
+async function chargerCommentaires() {
+  const cles = [...etat.demandeDuTicket.keys()];
+  const acquis = etat.commentaires ? etat.commentaires.liste : [];
+  if (!cles.length) { etat.commentaires = { liste: [], fini: true }; return; }
+  let requete = base.from('atlas_notes').select('ticket_cle,date_note,auteur,texte,cree_le').eq('provenance', 'jira').in('ticket_cle', cles);
+  if (moi()) requete = requete.neq('auteur', moi());
+  const page = await verifier(requete.order('date_note', { ascending: false }).range(acquis.length, acquis.length + 49), 'Lecture des commentaires');
+  etat.commentaires = { liste: [...acquis, ...page], fini: page.length < 50 };
+}
+function vueCommentaires() {
+  if (!etat.commentaires) {
+    tenter(async () => { await chargerCommentaires(); if (etat.fond.startsWith('#commentaires')) dessinerFond(); });
+    return `${entete('Derniers commentaires')}<p class="doux">Chargement…</p>`;
+  }
+  const { liste, fini } = etat.commentaires;
+  return `${entete('Derniers commentaires')}
+    <section class="carte fil historique-fil">${liste.map((x) => ligneCommentaire(x, 400)).join('') || '<p class="doux" style="margin:0">Aucun commentaire.</p>'}</section>
+    ${fini ? '' : '<p style="margin-top:14px"><button class="bouton second" data-action="commentaires-plus">Voir plus</button></p>'}`;
 }
 
 /** Ce qu'une routine a relevé : une ligne par demande, datée du passage. */
@@ -1531,6 +1557,7 @@ function vueDeBase(hash) {
   if (hash.startsWith('#interlocuteurs')) return ['interlocuteurs', vueInterlocuteurs];
   if (hash.startsWith('#suivis')) return ['suivis', vueSuivis];
   if (hash.startsWith('#routines')) return ['routines', vueRoutines];
+  if (hash.startsWith('#commentaires')) return ['commentaires', vueCommentaires];
   if (hash.startsWith('#hors')) return ['hors', vueHors];
   if (hash.startsWith('#tickets/regul')) return ['tickets/regul', vueTickets];
   if (hash.startsWith('#tickets')) return ['tickets', vueTickets];
@@ -1673,6 +1700,7 @@ document.addEventListener('click', (evenement) => {
       'importer': () => importer(action),
       'copier-export': async () => { await navigator.clipboard.writeText(adresseExport(etat.reglages[action.dataset.cle])); bulle('Adresse copiée'); },
       'note-rapide': () => ouvrirSaisie(),
+      'commentaires-plus': async () => { const y = window.scrollY; await chargerCommentaires(); dessinerFond(); window.scrollTo(0, y); },
       'regul-ignorer': async () => {
         const ticket = etat.parCle.get(action.dataset.cle);
         if (!ticket) return;
