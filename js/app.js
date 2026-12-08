@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=40';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=40';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=40';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=40';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=41';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=41';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=41';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=41';
 
-const VERSION = '40';
+const VERSION = '41';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -670,7 +670,7 @@ function vueAujourdhui() {
         <section class="carte bloc"><h2>Derniers commentaires</h2><div class="fil">${fil || '<p class="doux" style="margin:0">Aucun commentaire.</p>'}</div>
           ${commentaires.length ? '<a class="bouton second" href="#commentaires">Voir plus</a>' : ''}</section>
         ${r.retards.length + r.sansCriticite.length + r.sansAction.length + r.statuts.length ? `<section class="carte bloc regul"><h2>À régulariser</h2>
-          <ul><li><b>${r.retards.length}</b>échéance${r.retards.length > 1 ? 's' : ''} dépassée${r.retards.length > 1 ? 's' : ''}</li><li><b>${r.sansCriticite.length}</b>criticité${r.sansCriticite.length > 1 ? 's' : ''} à donner</li>${r.sansAction.length ? `<li><b>${r.sansAction.length}</b>demande${r.sansAction.length > 1 ? 's' : ''} sans prochaine action</li>` : ''}${r.statuts.length ? `<li><b>${r.statuts.length}</b>statut${r.statuts.length > 1 ? 's' : ''} Jira à corriger</li>` : ''}</ul>
+          <ul>${r.retards.length ? `<li><b>${r.retards.length}</b>échéance${r.retards.length > 1 ? 's' : ''} dépassée${r.retards.length > 1 ? 's' : ''}</li>` : ''}${r.sansCriticite.length ? `<li><b>${r.sansCriticite.length}</b>criticité${r.sansCriticite.length > 1 ? 's' : ''} à donner</li>` : ''}${r.sansAction.length ? `<li><b>${r.sansAction.length}</b>demande${r.sansAction.length > 1 ? 's' : ''} sans prochaine action</li>` : ''}${r.statuts.length ? `<li><b>${r.statuts.length}</b>statut${r.statuts.length > 1 ? 's' : ''} Jira à corriger</li>` : ''}</ul>
           <a class="bouton" href="#tickets/regul">Voir la liste</a></section>` : ''}
         ${((prets) => (prets.length ? `<section class="carte bloc"><h2>Avancements à envoyer</h2><div class="puces-pretes">${prets.map((d) => puceNumevo(d, true)).join('')}</div></section>` : ''))(etat.demandes.filter((d) => d.sujet.avancement_metier && !d.finie).sort((a, b) => Number(b.cle.split('-')[1]) - Number(a.cle.split('-')[1])))}
         <section class="carte bloc"><h2>Cette semaine</h2>
