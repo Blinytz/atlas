@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=35';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=35';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=35';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=35';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=36';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=36';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=36';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=36';
 
-const VERSION = '35';
+const VERSION = '36';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -1201,7 +1201,7 @@ async function panneauDemande(cle) {
   const suggestions = [...connues.values()].filter((e) => !portees.has(e.toLowerCase())).sort((a, b) => a.localeCompare(b, 'fr'));
 
   ouvrirPanneau(`
-    <div class="panneau-tete"><div class="gros"><div>${puceNumevo(d)}${lienJira(d.cle, 'Ouvrir dans Jira')}</div><h2>${n(d.titre)}</h2></div>
+    <div class="panneau-tete"><div class="gros"><div class="tete-liens">${puceNumevo(d)}<span class="liens-jira"><span>Jira</span>${[d.numevo, ...d.amoa, ...d.techniques].filter(Boolean).map((t) => lienJira(t.cle, n(t.cle))).join('')}</span></div><h2>${n(d.titre)}</h2></div>
       <button class="bouton second" data-action="fermer">Fermer</button></div>
 
     <div class="fiche"><div>

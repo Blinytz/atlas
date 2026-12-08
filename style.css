@@ -492,3 +492,10 @@ label.case { display: flex; align-items: center; gap: 6px; }
 /* Motifs de régularisation écartés */
 .lien-bouton.ecarter { font-size: 12px; padding: 0 2px; margin-right: 6px; color: var(--encre-douce); text-decoration: underline; }
 .cle.ecartee { background: var(--creux); color: var(--encre-douce); }
+
+/* Accès direct à chaque ticket Jira d'une demande */
+.tete-liens { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.liens-jira { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.liens-jira > span { font-size: 12.5px; font-weight: 600; color: var(--encre-douce); }
+.liens-jira a.jira { font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 99px; background: var(--terre); color: var(--encre); text-decoration: none; box-shadow: var(--ombre); }
+.liens-jira a.jira:hover { background: var(--encre); color: var(--terre); }
