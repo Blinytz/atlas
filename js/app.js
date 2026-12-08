@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=31';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=31';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=31';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=31';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=32';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=32';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=32';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=32';
 
-const VERSION = '31';
+const VERSION = '32';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -1526,7 +1526,11 @@ function router() {
     if (!$('#vue').innerHTML) dessinerFond();
     const cle = decodeURIComponent(m[2]);
     if ($('#panneau').hidden) ouvrirPanneau('<p class="doux">Chargement…</p>');
-    if (m[1] === 'demande') panneauDemande(cle); else if (m[1] === 'projet') panneauProjet(cle); else panneauTicket(cle);
+    // Un ticket qui est la racine d'une demande, ou l'un de ses AMOA, s'ouvre sur la fiche complète de la demande (résumé, tâches, notes)
+    const demande = m[1] === 'ticket' ? etat.demandeDuTicket.get(cle) : null;
+    const porte = demande && (demande.cle === cle || demande.amoa.some((a) => a.cle === cle));
+    if (porte) history.replaceState(null, '', `#demande/${demande.cle}`);
+    if (m[1] === 'demande' || porte) panneauDemande(porte ? demande.cle : cle); else if (m[1] === 'projet') panneauProjet(cle); else panneauTicket(cle);
     return;
   }
   $('#panneau').hidden = true;
