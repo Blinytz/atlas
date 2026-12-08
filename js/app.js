@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=36';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=36';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=36';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=36';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=37';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=37';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=37';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=37';
 
-const VERSION = '36';
+const VERSION = '37';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -231,7 +231,7 @@ async function ouvrirApplication() {
 
 async function charger() {
   const depuis = new Date(Date.now() - 10 * 86400000).toISOString();
-  const [reglages, tickets, sujets, liaisons, taches, recents, personnesConnues, derniersImports] = await Promise.all([
+  const [reglages, tickets, sujets, liaisons, taches, recents, personnesConnues, derniersImports, lignesRoutine] = await Promise.all([
     verifier(base.from('atlas_reglages').select('cle,valeur'), 'Lecture des réglages'),
     toutLire('atlas_tickets', COLONNES_TICKET, 'cle'),
     toutLire('atlas_sujets', '*', 'cree_le,id'),
@@ -240,7 +240,14 @@ async function charger() {
     verifier(base.from('atlas_notes').select('ticket_cle,date_note,auteur,texte').eq('provenance', 'jira').gte('date_note', depuis).order('date_note', { ascending: false }).limit(300), 'Lecture des nouveautés'),
     verifier(base.from('atlas_personnes').select('identifiant,nom'), 'Lecture des personnes'),
     verifier(base.from('atlas_imports').select('date_import').order('date_import', { ascending: false }).limit(1), 'Lecture du dernier import'),
+    verifier(base.from('atlas_messages').select('id,date_msg,texte,sujet_id,ticket_cle').eq('type', 'routine').order('date_msg', { ascending: false }).limit(600), 'Lecture des routines'),
   ]);
+  // Une routine = toutes les lignes écrites au même instant
+  etat.routines = [];
+  for (const l of lignesRoutine) {
+    const derniere = etat.routines[etat.routines.length - 1];
+    if (derniere && derniere.date === l.date_msg) derniere.lignes.push(l); else etat.routines.push({ date: l.date_msg, lignes: [l] });
+  }
   etat.dernierImport = derniersImports[0] ? derniersImports[0].date_import : null;
   etat.noms = new Map(personnesConnues.map((x) => [x.identifiant, x.nom]));
   etat.reglages = Object.fromEntries(reglages.map((r) => [r.cle, r.valeur]));
@@ -656,7 +663,9 @@ function vueAujourdhui() {
         <section class="grille">${cartePerso()}</section>
       </div>
       <aside class="cote">
-        <section class="carte bloc"><h2>Ça a bougé</h2><div class="fil">${fil || '<p class="doux" style="margin:0">Rien de neuf sur tes demandes depuis dix jours.</p>'}</div></section>
+        ${etat.routines.length ? `<section class="carte bloc"><h2>Ça a bougé</h2>${blocRoutine(etat.routines[0])}
+          ${etat.routines.length > 1 ? '<a class="bouton second" href="#routines">Voir plus</a>' : ''}</section>` : ''}
+        <section class="carte bloc"><h2>Derniers commentaires</h2><div class="fil">${fil || '<p class="doux" style="margin:0">Rien de neuf sur tes demandes depuis dix jours.</p>'}</div></section>
         ${r.retards.length + r.sansCriticite.length + r.sansAction.length + r.statuts.length ? `<section class="carte bloc regul"><h2>À régulariser</h2>
           <ul><li><b>${r.retards.length}</b>échéance${r.retards.length > 1 ? 's' : ''} dépassée${r.retards.length > 1 ? 's' : ''}</li><li><b>${r.sansCriticite.length}</b>criticité${r.sansCriticite.length > 1 ? 's' : ''} à donner</li>${r.sansAction.length ? `<li><b>${r.sansAction.length}</b>demande${r.sansAction.length > 1 ? 's' : ''} sans prochaine action</li>` : ''}${r.statuts.length ? `<li><b>${r.statuts.length}</b>statut${r.statuts.length > 1 ? 's' : ''} Jira à corriger</li>` : ''}</ul>
           <a class="bouton" href="#tickets/regul">Voir la liste</a></section>` : ''}
@@ -881,6 +890,22 @@ function vueSuivis() {
       <span class="masque-mobile">${pastilleEtape(e.etape, e.attente)}</span>
       <time>${t.maj_jira ? n(ilYA(t.maj_jira)) : ''}</time></div>`;
   }).join('')}</section>` : ''}`;
+}
+
+/** Ce qu'une routine a relevé : une ligne par demande, datée du passage. */
+function blocRoutine(routine) {
+  const quand = new Date(routine.date);
+  const jour = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(quand);
+  const heure = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(quand);
+  const lignes = [...routine.lignes].sort((a, b) => (a.sujet_id ? 0 : 1) - (b.sujet_id ? 0 : 1)).map((l) => {
+    const d = l.sujet_id ? etat.demandes.find((x) => x.id === l.sujet_id) : null;
+    return `<div class="ligne-routine ${d ? 'cliquable' : ''}" ${d ? `data-aller="demande/${n(d.cle)}" tabindex="0"` : ''}>${d ? puceNumevo(d) : (l.ticket_cle ? `<span class="cle">${n(l.ticket_cle)}</span>` : '')}<p>${n(l.texte)}</p></div>`;
+  }).join('');
+  return `<div class="routine"><time>${n(jour)}, ${n(heure)}</time>${lignes}</div>`;
+}
+function vueRoutines() {
+  return `${entete('Ça a bougé', `${etat.routines.length} passage${etat.routines.length > 1 ? 's' : ''}`)}
+    <section class="pile-large historique">${etat.routines.map((r) => `<article class="carte">${blocRoutine(r)}</article>`).join('') || '<p class="vide">Aucun passage enregistré.</p>'}</section>`;
 }
 
 function vueHors() {
@@ -1505,6 +1530,7 @@ function vueDeBase(hash) {
   if (hash.startsWith('#projets')) return ['projets', vueProjets];
   if (hash.startsWith('#interlocuteurs')) return ['interlocuteurs', vueInterlocuteurs];
   if (hash.startsWith('#suivis')) return ['suivis', vueSuivis];
+  if (hash.startsWith('#routines')) return ['routines', vueRoutines];
   if (hash.startsWith('#hors')) return ['hors', vueHors];
   if (hash.startsWith('#tickets/regul')) return ['tickets/regul', vueTickets];
   if (hash.startsWith('#tickets')) return ['tickets', vueTickets];

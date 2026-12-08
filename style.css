@@ -499,3 +499,15 @@ label.case { display: flex; align-items: center; gap: 6px; }
 .liens-jira > span { font-size: 12.5px; font-weight: 600; color: var(--encre-douce); }
 .liens-jira a.jira { font-size: 12.5px; font-weight: 600; padding: 4px 10px; border-radius: 99px; background: var(--terre); color: var(--encre); text-decoration: none; box-shadow: var(--ombre); }
 .liens-jira a.jira:hover { background: var(--encre); color: var(--terre); }
+
+/* Historique des routines */
+.routine { display: grid; gap: 6px; margin-bottom: 12px; }
+.routine > time { font-size: 12.5px; font-weight: 600; color: var(--encre-douce); }
+.ligne-routine { display: grid; gap: 4px; padding: 8px 6px; border-radius: 12px; }
+.ligne-routine.cliquable { cursor: pointer; }
+.ligne-routine.cliquable:hover { background: var(--creux); }
+.ligne-routine p { margin: 0; font-size: 13.5px; line-height: 1.45; }
+.pile-large .routine { margin-bottom: 0; }
+.pile-large .ligne-routine { grid-template-columns: 150px minmax(0, 1fr); align-items: start; gap: 12px; }
+@media (max-width: 700px) { .pile-large .ligne-routine { grid-template-columns: 1fr; gap: 4px; } }
+.pile-large.historique { grid-template-columns: minmax(0, 900px); }
