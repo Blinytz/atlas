@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=28';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=28';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=28';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=28';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=29';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=29';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=29';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=29';
 
-const VERSION = '28';
+const VERSION = '29';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -160,6 +160,10 @@ function pastilleEtape(etape, attente) {
   const nom = etape || 'Sans étape';
   return `<b class="teinte t${r}">${n(nom)}</b>${attente ? ' <i class="point" title="En attente"></i>' : ''}`;
 }
+/** Prénom connu d'une personne à partir de son identifiant Jira, à défaut l'identifiant. */
+function nomDe(identifiant) {
+  return (etat.noms && etat.noms.get(identifiant)) || identifiant || '';
+}
 function avatar(identifiant) {
   return `<span class="avatar t${teintePersonne(identifiant)}" title="${n(identifiant || '')}">${n(initiales(identifiant))}</span>`;
 }
@@ -227,14 +231,16 @@ async function ouvrirApplication() {
 
 async function charger() {
   const depuis = new Date(Date.now() - 10 * 86400000).toISOString();
-  const [reglages, tickets, sujets, liaisons, taches, recents] = await Promise.all([
+  const [reglages, tickets, sujets, liaisons, taches, recents, personnesConnues] = await Promise.all([
     verifier(base.from('atlas_reglages').select('cle,valeur'), 'Lecture des réglages'),
     toutLire('atlas_tickets', COLONNES_TICKET, 'cle'),
     toutLire('atlas_sujets', '*', 'cree_le,id'),
     toutLire('atlas_sujet_tickets', 'sujet_id,ticket_cle,role', 'sujet_id,ticket_cle'),
     toutLire('atlas_taches', '*', 'cree_le,id'),
     verifier(base.from('atlas_notes').select('ticket_cle,date_note,auteur,texte').eq('provenance', 'jira').gte('date_note', depuis).order('date_note', { ascending: false }).limit(300), 'Lecture des nouveautés'),
+    verifier(base.from('atlas_personnes').select('identifiant,nom'), 'Lecture des personnes'),
   ]);
+  etat.noms = new Map(personnesConnues.map((x) => [x.identifiant, x.nom]));
   etat.reglages = Object.fromEntries(reglages.map((r) => [r.cle, r.valeur]));
   if (typeof etat.reglages.etats_geles === 'string') {
     try { etat.reglages.etats_geles = JSON.parse(etat.reglages.etats_geles); } catch (e) { etat.reglages.etats_geles = [etat.reglages.etats_geles]; }
@@ -276,20 +282,20 @@ function construire() {
 function aRegulariser() {
   const jour = aujourdhui();
   // Un sujet est à moi dès que son NUMEVO ou un de ses AMOA est à mon nom : ses deux niveaux sont alors à régulariser
-  const duSujet = (t) => { const d = etat.demandeDuTicket.get(t.cle); return Boolean(d && ((d.numevo && d.numevo.cle === t.cle) || d.amoa.some((x) => x.cle === t.cle))); };
+  const duSujet = (t) => { const d = etat.demandeDuTicket.get(t.cle); return Boolean(d && !d.sujet.suivi && ((d.numevo && d.numevo.cle === t.cle) || d.amoa.some((x) => x.cle === t.cle))); };
   const miens = etat.tickets.filter((t) => (t.projet === 'NUMEVO' || t.projet === 'AMOA') && (t.responsable === moi() || duSujet(t)) && ticketOuvert(t, etat.etats));
   return {
     retards: miens.filter((t) => t.echeance && t.echeance < jour),
     sansCriticite: miens.filter((t) => t.criticite == null),
     // Toute demande non terminée doit avoir une prochaine action : sinon son NUMEVO est à régulariser
-    sansAction: etat.demandes.filter((d) => !d.finie && d.numevo && !etat.taches.some((t) => t.sujet_id === d.id && t.statut !== 'fait')).map((d) => d.numevo),
+    sansAction: etat.demandes.filter((d) => !d.sujet.suivi && !d.finie && d.numevo && !etat.taches.some((t) => t.sujet_id === d.id && t.statut !== 'fait')).map((d) => d.numevo),
     // Le NUMEVO est resté à une étape antérieure à celle du sujet : son statut Jira est à corriger
     statuts: etat.demandes.filter((d) => statutSuggere(d)).map((d) => d.numevo),
   };
 }
 /** Statut Jira à donner au NUMEVO quand le sujet a avancé plus loin que lui (d'après ses AMOA, ses tickets techniques ou un placement à la main). */
 function statutSuggere(d) {
-  if (!d.numevo || d.finie || estGelee(d) || !ticketOuvert(d.numevo, etat.etats)) return null;
+  if (!d.numevo || d.sujet.suivi || d.numevo.responsable !== moi() || d.finie || estGelee(d) || !ticketOuvert(d.numevo, etat.etats)) return null;
   const rangNumevo = rangEtape(etapeTicket(d.numevo, etat.etats).etape);
   if (!rangNumevo || d.rang + 1 <= rangNumevo) return null;
   // L'état Jira le plus utilisé sur les NUMEVO pour cette étape, à défaut le premier de la table de correspondance
@@ -463,6 +469,11 @@ function carteDemande(d, filtres = [], depuis = null) {
       ? '<div class="marque a-moi">La main est à toi</div>'
       : `<div class="marque ${tampon.due ? 'due' : ''}">${avatar(tampon.main.qui)}La main est chez ${n(tampon.main.qui)}${tampon.main.depuis ? `, ${joursOuvres(tampon.main.depuis)} j ouvrés` : ''}</div>`;
   }
+  let porteur = '';
+  if (d.numevo && d.numevo.responsable !== moi()) {
+    const parts = d.amoa.filter((a) => a.responsable === moi()).map((a) => a.cle);
+    porteur = `<div class="marque porteur">${avatar(d.numevo.responsable || '?')}Porté par ${n(nomDe(d.numevo.responsable) || 'personne')}${parts.length ? `, ta part ${n(parts.join(', '))}` : ''}</div>`;
+  }
   return `<article class="carte sujet dossard cliquable ${tampon.attend ? 'attend' : ''} ${tampon.gelee ? 'gelee' : ''} ${nouvelle ? 'nouveau' : ''}" style="--cf:${c1};--cf2:${c2}" data-aller="demande/${n(d.cle)}" tabindex="0">
     ${nouvelle ? '<i class="neuf" title="A bougé depuis ta dernière visite"></i>' : ''}
     <div class="talon">
@@ -475,6 +486,7 @@ function carteDemande(d, filtres = [], depuis = null) {
       <div class="sous-segs"><span>${d.rang + 1} sur 7</span><span>${d.derniereActivite ? `a bougé ${n(ilYA(d.derniereActivite))}` : ''}</span></div>
       <div class="cles">${amoa}${tech}${lienJira(d.cle)}</div>
       ${main}
+      ${porteur}
       ${d.sujet.avancement_metier && !d.finie ? '<div class="marque envoi">Avancement à envoyer au métier</div>' : ''}
       ${d.finie ? '' : blocProchaine(d.id)}
       ${pucesGroupes(d, filtres, ['outil', 'etiquette'])}
@@ -581,7 +593,7 @@ function vueAujourdhui() {
   }).slice(0, 7).map((r) => {
     const d = etat.demandeDuTicket.get(r.ticket_cle);
     return `<button data-aller="${d ? `demande/${n(d.cle)}` : `ticket/${n(r.ticket_cle)}`}">
-      ${avatar(r.auteur)}<span class="qui"><b>${n(r.auteur || 'Inconnu')}</b>${d ? puceNumevo(d) : `<span class="cle">${n(r.ticket_cle)}</span>`}<time>${n(ilYA(r.date_note))}</time></span>
+      ${avatar(r.auteur)}<span class="qui"><b>${n(nomDe(r.auteur) || 'Inconnu')}</b>${d ? puceNumevo(d) : `<span class="cle">${n(r.ticket_cle)}</span>`}<time>${n(ilYA(r.date_note))}</time></span>
       <p>${n(texteBrut(r.texte, 110))}</p></button>`;
   }).join('');
 
@@ -649,7 +661,7 @@ function passeFiltres(d, filtres) {
 
 function vueDemandes() {
   const filtres = filtresDemandes();
-  const visibles = etat.demandes.filter((d) => etat.demandesFinies || !d.finie);
+  const visibles = etat.demandes.filter((d) => !d.sujet.suivi && (etat.demandesFinies || !d.finie));
   const liste = visibles.filter((d) => passeFiltres(d, filtres)).sort((a, b) => Number(String(b.cle).split('-')[1] || 0) - Number(String(a.cle).split('-')[1] || 0));
   const tous = inventaireGroupes(visibles);
   const restants = inventaireGroupes(liste);
@@ -703,7 +715,7 @@ function vueTableau() {
   let colonnes;
   let nombre = 7;
   if (mode === 'etape') {
-    const actives = etat.demandes.filter((d) => d.etape !== 'Abandonné');
+    const actives = etat.demandes.filter((d) => !d.sujet.suivi && d.etape !== 'Abandonné');
     colonnes = ETAPES.map((etape, i) => {
       const cartes = actives.filter((d) => d.etape === etape).sort((a, b) => Number(String(b.cle).split('-')[1] || 0) - Number(String(a.cle).split('-')[1] || 0));
       return `<section class="colonne t${i + 1}" data-etape="${n(etape)}">
@@ -713,7 +725,7 @@ function vueTableau() {
     }).join('');
   } else {
     // Une demande qui touche plusieurs filiales, groupes ou outils apparaît dans chacune des colonnes concernées
-    const actives = etat.demandes.filter((d) => !d.finie);
+    const actives = etat.demandes.filter((d) => !d.sujet.suivi && !d.finie);
     const effectifs = inventaireGroupes(actives)[mode];
     const noms = [...effectifs.keys()].sort((a, b) => effectifs.get(b) - effectifs.get(a) || a.localeCompare(b, 'fr'));
     const tri = (a, b) => Number(String(b.cle).split('-')[1] || 0) - Number(String(a.cle).split('-')[1] || 0);
@@ -822,20 +834,19 @@ function ticketsSuivis() {
     .sort((a, b) => String(b.maj_jira || '').localeCompare(String(a.maj_jira || '')));
 }
 function vueSuivis() {
-  const liste = ticketsSuivis();
-  const depuis = new Date(etat.vuesDepuis || 0).toISOString();
-  const rang = (t) => {
+  const demandes = etat.demandes.filter((d) => d.sujet.suivi && !d.finie)
+    .sort((a, b) => String(b.derniereActivite || '').localeCompare(String(a.derniereActivite || '')));
+  const seuls = ticketsSuivis();
+  return `${entete('Suivis', `${demandes.length} demande${demandes.length > 1 ? 's' : ''}`)}
+    <section class="grille">${demandes.map((d) => carteDemande(d)).join('') || '<p class="vide">Aucune demande suivie.</p>'}</section>
+    ${seuls.length ? `<div class="titre"><h2>Tickets seuls</h2></div><section class="carte liste-tickets">${seuls.map((t) => {
     const e = etapeTicket(t, etat.etats);
-    const neuf = t.maj_jira && t.maj_jira > (etat.vues[t.cle] || depuis);
-    return `<div class="rang suivi ${neuf ? 'neuf-rang' : ''}" data-aller="ticket/${n(t.cle)}" tabindex="0">
+    return `<div class="rang suivi" data-aller="ticket/${n(t.cle)}" tabindex="0">
       <span class="cles"><span class="cle">${n(t.cle)}</span>${lienJira(t.cle, 'Jira')}</span>
-      <span class="resume">${n(t.resume || '')}<small>${avatar(t.responsable || '?')} ${n(t.responsable || 'Sans responsable')}</small></span>
+      <span class="resume">${n(t.resume || '')}<small>${avatar(t.responsable || '?')} ${n(nomDe(t.responsable) || 'Sans responsable')}</small></span>
       <span class="masque-mobile">${pastilleEtape(e.etape, e.attente)}</span>
       <time>${t.maj_jira ? n(ilYA(t.maj_jira)) : ''}</time></div>`;
-  };
-  const groupes = [['Demandes', liste.filter((t) => t.projet === 'NUMEVO')], ['Analyses', liste.filter((t) => t.projet === 'AMOA')], ['Autres', liste.filter((t) => t.projet !== 'NUMEVO' && t.projet !== 'AMOA')]].filter(([, l]) => l.length);
-  return `${entete('Suivis', `${liste.length} ticket${liste.length > 1 ? 's' : ''}`)}
-    ${groupes.map(([nom, l]) => `<div class="titre"><h2>${nom}</h2></div><section class="carte liste-tickets">${l.map(rang).join('')}</section>`).join('') || '<p class="vide">Aucun ticket suivi.</p>'}`;
+  }).join('')}</section>` : ''}`;
 }
 
 function vueHors() {
@@ -1088,7 +1099,7 @@ function blocNotes(notes, cibleNote) {
         <div><button type="submit" class="bouton petit">Enregistrer</button> <button type="button" class="bouton second petit" data-action="note-annuler">Annuler</button></div></form>`
     : `<div class="texte-jira">${rendreTexteJira(x.texte)}</div>`}</div>`).join('');
   const listeJira = jira.map((x) => `<div class="note jira ${x.auteur && x.auteur === moi() ? 'de-moi' : ''}">
-      <div class="note-tete">${avatar(x.auteur)}<b>${n(x.auteur || 'Inconnu')}</b>${x.auteur && x.auteur === moi() ? '<span class="toi">Toi</span>' : ''}${dateHeure(x.date_note)}${x.ticket_cle ? `<a class="cle" href="#ticket/${n(x.ticket_cle)}">${n(x.ticket_cle)}</a>` : ''}</div>
+      <div class="note-tete">${avatar(x.auteur)}<b>${n(nomDe(x.auteur) || 'Inconnu')}</b>${x.auteur && x.auteur === moi() ? '<span class="toi">Toi</span>' : ''}${dateHeure(x.date_note)}${x.ticket_cle ? `<a class="cle" href="#ticket/${n(x.ticket_cle)}">${n(x.ticket_cle)}</a>` : ''}</div>
       <div class="texte-jira">${rendreTexteJira(x.texte)}</div></div>`).join('');
   return `<div class="section mes-notes"><h3>Mes notes <small>${miennes.length}</small></h3>
       <form id="form-note" data-form="note" ${cibleNote}>
@@ -1644,7 +1655,8 @@ document.addEventListener('click', (evenement) => {
 function lireSaisie(texte) {
   const m = String(texte).match(/^\s*(?:numevo[\s-]*)?(\d{1,5})\b[\s,;.-]*([\s\S]*)$/i);
   if (!m) return { d: null, texte: String(texte).trim() };
-  const d = etat.demandes.find((x) => String(x.cle).split('-')[1] === m[1]) || null;
+  const memes = etat.demandes.filter((x) => String(x.cle).split('-')[1] === m[1]);
+  const d = memes.find((x) => String(x.cle).startsWith('NUMEVO-')) || memes[0] || null;
   return { d, texte: m[2].trim() };
 }
 function ouvrirSaisie() {

@@ -482,3 +482,4 @@ label.case { display: flex; align-items: center; gap: 6px; }
   .recherche kbd { display: none; }
   .outils-nav { gap: 0; }
 }
+.marque.porteur { background: var(--creux); color: var(--encre-douce); font-weight: 500; }
