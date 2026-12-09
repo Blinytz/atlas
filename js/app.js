@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=46';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=46';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=46';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=46';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=47';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=47';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=47';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=47';
 
-const VERSION = '46';
+const VERSION = '47';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -2041,4 +2041,16 @@ $('#form-connexion').addEventListener('submit', async (evenement) => {
 });
 
 window.addEventListener('hashchange', router);
+// Rafraîchissement au retour sur l'onglet : les écritures faites ailleurs (routine) apparaissent sans recharger la page.
+let dernierChargement = Date.now();
+let rafraichissementEnCours = false;
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden || rafraichissementEnCours || $('#application').hidden) return;
+  if (Date.now() - dernierChargement < 60000) return;
+  const actif = document.activeElement;
+  if (actif && /^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName) && (actif.value || '') !== '') return;
+  if (location.hash.startsWith('#import') || etat.tacheEnEdition || ($('#saisie') && $('#saisie').open)) return;
+  rafraichissementEnCours = true;
+  try { await charger(); dernierChargement = Date.now(); redessiner(); } catch (e) { /* silencieux : la page garde ses données */ } finally { rafraichissementEnCours = false; }
+});
 demarrer().catch((e) => signaler(e.message));
