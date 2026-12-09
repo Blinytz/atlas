@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=45';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=45';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=45';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=45';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=46';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=46';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=46';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=46';
 
-const VERSION = '45';
+const VERSION = '46';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -18,7 +18,7 @@ const etat = {
   annuler: null, noteASupprimer: null, noteEnEdition: null, vues: {}, vuesDepuis: 0, anneau: null, vientDeCocher: null, origine: null, recap: null,
 };
 
-const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj,attendu,relance,criticite_proposee,criticite_motif,regul_faite_le,regul_ignore';
+const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj,action_faite_le,attendu,relance,criticite_proposee,criticite_motif,regul_faite_le,regul_ignore';
 const NATURES = { projet: 'Projet', immersion: 'Immersion' };
 const FAMILLES = { filiale: 'Filiale', outil: 'Outil', etiquette: 'Étiquette' };
 
@@ -584,7 +584,7 @@ function carteAction(t, dansFiche = false) {
     ${t.action_destinataire ? `<div class="pour">${avatar(t.action_destinataire)}Pour ${n(t.action_destinataire)}</div>` : ''}
     ${dansFiche && t.action_message ? `<div class="message">${n(avecTitre(t.action_message, t.cle))}</div>` : ''}
     ${dansFiche ? '' : `<div class="cles">${d ? puceNumevo(d, true) : `<a class="cle" href="#ticket/${n(t.cle)}">${n(t.cle)}</a>`}${d && d.cle !== t.cle ? `<a class="cle" href="#ticket/${n(t.cle)}">${n(t.cle)}</a>` : ''}${lienJira(t.cle)}</div>`}
-    <div class="boutons">${t.action_message ? `<button class="bouton" data-action="copier-message" data-cle="${n(t.cle)}">Copier le message</button>` : ''}${type.code === 'relancer' ? `<button class="bouton second" data-action="relance-faite" data-cle="${n(t.cle)}">Relance faite</button>` : ''}${dansFiche && t.action_message ? lienJira(t.cle, 'Ouvrir dans Jira') : ''}</div>
+    <div class="boutons">${t.action_message ? `<button class="bouton" data-action="copier-message" data-cle="${n(t.cle)}">Copier le message</button>` : ''}${type.code === 'relancer' ? `<button class="bouton second" data-action="relance-faite" data-cle="${n(t.cle)}">Relance faite</button>` : (dansFiche ? '' : `<button class="bouton second" data-action="action-faite" data-cle="${n(t.cle)}">Fait</button>`)}${dansFiche && t.action_message ? lienJira(t.cle, 'Ouvrir dans Jira') : ''}</div>
   </article>`;
 }
 
@@ -626,8 +626,11 @@ function vueAujourdhui() {
   const actions = etat.tickets.filter((t) => t.action_type && ticketOuvert(t, etat.etats));
   const aFaire = (t) => {
     if (typeAction(t.action_type).code === 'attendre') return false;
+    if (t.action_faite_le && (!t.action_maj || new Date(t.action_faite_le) >= new Date(t.action_maj))) return false;
     const d = etat.demandeDuTicket.get(t.cle);
     if (!d) return true;
+    const vises = String(t.action_destinataire || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+    if (vises.length && etat.taches.some((x) => x.sujet_id === d.id && x.statut !== 'fait' && x.echeance && x.echeance > jour && x.personne && vises.includes(x.personne.toLowerCase()))) return false;
     const main = mainDemande(d);
     if (!main || main.qui === moi()) return true;
     const attente = attenteDemande(d);
@@ -1823,6 +1826,19 @@ document.addEventListener('click', (evenement) => {
         URL.revokeObjectURL(lien.href);
         redessiner();
         bulle('Sauvegarde téléchargée');
+      },
+      'action-faite': async () => {
+        const ticket = etat.parCle.get(action.dataset.cle);
+        if (!ticket) return;
+        const avant = ticket.action_faite_le || null;
+        const poser = async (valeur) => {
+          await verifier(base.from('atlas_tickets').update({ action_faite_le: valeur }).eq('cle', ticket.cle), 'Enregistrement');
+          ticket.action_faite_le = valeur;
+          construire();
+          redessiner();
+        };
+        await poser(new Date().toISOString());
+        bulle('Action traitée', false, () => poser(avant));
       },
       'relance-faite': () => {
         let cibles = [];
