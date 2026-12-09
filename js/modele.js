@@ -53,7 +53,9 @@ export function vueDemande(sujet, tickets, etats) {
     etape = 'Abandonné';
   } else {
     let r = -1;
-    for (const a of amoa) {
+    // Un AMOA déjà livré ou abandonné ne décide pas de l'étape tant qu'un autre AMOA de la demande est encore en cours
+    const enCours = amoa.filter((a) => !['Livré', 'Abandonné'].includes(etapeTicket(a, etats).etape));
+    for (const a of (enCours.length ? enCours : amoa)) {
       const e = etapeTicket(a, etats);
       if (e.attente) attente = true;
       if (e.etape && e.etape !== 'Abandonné') r = Math.max(r, rang(e.etape));
