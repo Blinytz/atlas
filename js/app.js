@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=50';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=50';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=50';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=50';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=51';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=51';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=51';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=51';
 
-const VERSION = '50';
+const VERSION = '51';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -227,7 +227,9 @@ async function ouvrirApplication() {
     signaler('');
     router();
   } catch (e) {
-    signaler(e.message);
+    // Sans cela la page reste vide : on revient à l'écran de connexion avec la raison
+    afficherConnexion();
+    $('#connexion-erreur').textContent = `Atlas n'a pas pu charger ses données (${e.message}). Vérifie ta connexion réseau, puis recharge la page.`;
   }
 }
 
@@ -2038,7 +2040,11 @@ $('#form-connexion').addEventListener('submit', async (evenement) => {
   const erreur = $('#connexion-erreur');
   erreur.textContent = '';
   const { error } = await base.auth.signInWithPassword({ email: $('#connexion-adresse').value.trim(), password: $('#connexion-mdp').value });
-  if (error) { erreur.textContent = 'Connexion refusée. Vérifie l\'adresse et le mot de passe.'; return; }
+  if (error) {
+    const refus = error.status >= 400 && error.status < 500;
+    erreur.textContent = refus ? 'Connexion refusée. Vérifie l\'adresse et le mot de passe.' : `La base de données ne répond pas (${error.message || 'réseau'}). Ce n'est pas ton mot de passe : vérifie ta connexion réseau (VPN, proxy, pare-feu).`;
+    return;
+  }
   $('#connexion-mdp').value = '';
   await ouvrirApplication();
 });
