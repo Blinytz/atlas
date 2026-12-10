@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=48';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=48';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=48';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=48';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=49';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=49';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=49';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=49';
 
-const VERSION = '48';
+const VERSION = '49';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -1669,6 +1669,7 @@ function animerAnneau() {
 }
 
 function redessiner() {
+  redessinEnAttente = false;
   dessinerFond();
   if (location.hash.startsWith('#demande/')) panneauDemande(decodeURIComponent(location.hash.slice(9)));
   else if (location.hash.startsWith('#projet/')) panneauProjet(decodeURIComponent(location.hash.slice(8)));
@@ -2047,10 +2048,24 @@ let rafraichissementEnCours = false;
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden || rafraichissementEnCours || $('#application').hidden) return;
   if (Date.now() - dernierChargement < 60000) return;
-  const actif = document.activeElement;
-  if (actif && /^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName) && (actif.value || '') !== '') return;
+  if ([...document.querySelectorAll('#application form input[type="text"], #application form textarea, #panneau form input[type="text"], #panneau form textarea')].some((c) => c.value.trim() !== '')) return;
   if (location.hash.startsWith('#import') || etat.tacheEnEdition || ($('#saisie') && $('#saisie').open)) return;
   rafraichissementEnCours = true;
-  try { await charger(); dernierChargement = Date.now(); redessiner(); } catch (e) { /* silencieux : la page garde ses données */ } finally { rafraichissementEnCours = false; }
+  try {
+    await charger();
+    dernierChargement = Date.now();
+    // Ne jamais redessiner sous les doigts : si une saisie a commencé pendant la lecture, l'affichage attend qu'elle soit finie
+    if (saisieEnCours()) redessinEnAttente = true; else redessiner();
+  } catch (e) { /* silencieux : la page garde ses données */ } finally { rafraichissementEnCours = false; }
+});
+let redessinEnAttente = false;
+function saisieEnCours() {
+  const actif = document.activeElement;
+  if (actif && /^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName)) return true;
+  return [...document.querySelectorAll('#application form input[type="text"], #application form textarea, #panneau form input[type="text"], #panneau form textarea')].some((c) => c.value.trim() !== '');
+}
+document.addEventListener('focusout', () => {
+  if (!redessinEnAttente) return;
+  setTimeout(() => { if (redessinEnAttente && !saisieEnCours()) { redessinEnAttente = false; redessiner(); } }, 300);
 });
 demarrer().catch((e) => signaler(e.message));
