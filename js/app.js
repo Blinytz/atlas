@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=49';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=49';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=49';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=49';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=50';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=50';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=50';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=50';
 
-const VERSION = '49';
+const VERSION = '50';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -47,6 +47,8 @@ function signaler(message) {
   zone.hidden = !message;
 }
 let minuterieBulle = null;
+// Vrai quand une relecture de la base attend la fin d'une saisie pour s'afficher
+let redessinEnAttente = false;
 /** Message bref en bas d'écran. Avec "annuler", il propose de revenir sur l'action pendant quelques secondes. */
 function bulle(message, erreur = false, annuler = null) {
   const zone = $('#bulle');
@@ -2058,7 +2060,6 @@ document.addEventListener('visibilitychange', async () => {
     if (saisieEnCours()) redessinEnAttente = true; else redessiner();
   } catch (e) { /* silencieux : la page garde ses données */ } finally { rafraichissementEnCours = false; }
 });
-let redessinEnAttente = false;
 function saisieEnCours() {
   const actif = document.activeElement;
   if (actif && /^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName)) return true;
