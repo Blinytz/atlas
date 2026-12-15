@@ -1,11 +1,11 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=58';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=58';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=58';
-import { rendreMarkdown } from './markdown.js?v=58';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=58';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=58';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=59';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=59';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=59';
+import { rendreMarkdown } from './markdown.js?v=59';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=59';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=59';
 
-const VERSION = '58';
+const VERSION = '59';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -270,7 +270,7 @@ async function ouvrirApplication() {
 
 async function charger() {
   const depuis = new Date(Date.now() - 10 * 86400000).toISOString();
-  const [reglages, tickets, sujets, liaisons, taches, recents, personnesConnues, derniersImports, lignesRoutine, derniersMots, decisions, questions, fiches, glossaire, documents, casUsage, casFiliales, observations, versionsRegistre] = await Promise.all([
+  const [reglages, tickets, sujets, liaisons, taches, recents, personnesConnues, derniersImports, lignesRoutine, derniersMots, decisions, questions, fiches, glossaire, documents, casUsage, casFiliales, observations, versionsRegistre, ateliers, recettes, casTest] = await Promise.all([
     verifier(base.from('atlas_reglages').select('cle,valeur'), 'Lecture des réglages'),
     toutLire('atlas_tickets', COLONNES_TICKET, 'cle'),
     toutLire('atlas_sujets', '*', 'cree_le,id'),
@@ -290,6 +290,9 @@ async function charger() {
     toutLire('atlas_cas_filiales', '*', 'cas_id,filiale').catch(() => []),
     toutLire('atlas_observations', '*', 'date_obs,cree_le,id').catch(() => []),
     verifier(base.from('atlas_registre_versions').select('*').order('cree_le', { ascending: false }).limit(5), 'Lecture des versions du registre').catch(() => []),
+    toutLire('atlas_ateliers', '*', 'date_atelier,id').catch(() => []),
+    toutLire('atlas_recettes', '*', 'cree_le,id').catch(() => []),
+    toutLire('atlas_cas_test', '*', 'recette_id,numero').catch(() => []),
   ]);
   etat.dernierMot = new Map(derniersMots.map((x) => [x.ticket_cle, x.dernier]));
   etat.decisions = decisions;
@@ -301,6 +304,9 @@ async function charger() {
   etat.casFiliales = casFiliales;
   etat.observations = observations;
   etat.versionsRegistre = versionsRegistre;
+  etat.ateliers = ateliers;
+  etat.recettes = recettes;
+  etat.casTest = casTest;
   // Une routine = toutes les lignes écrites au même instant
   etat.routines = [];
   for (const l of lignesRoutine) {
@@ -435,7 +441,7 @@ function afficherNav(actif) {
     </div>
     <i class="saut" aria-hidden="true"></i>
     <div class="onglets">${ESPACE_CONNAISSANCE.includes(actif) ? `${onglet('encyclopedie', 'Encyclopédie')}${onglet('glossaire', 'Glossaire')}${onglet('documents', 'Documents')}${onglet('decisions', 'Décisions')}${onglet('cas', 'Cas d\'usage')}${onglet('carnet', 'Carnet')}` : `
-      ${onglet('aujourdhui', 'Aujourd\'hui')}${onglet('agenda', 'À venir')}${onglet('demandes', 'Demandes')}${onglet('tableau', 'Tableau')}${onglet('projets', 'Projets')}${onglet('interlocuteurs', 'Interlocuteurs')}${onglet('metier', 'Métier')}${onglet('suivis', 'Suivis')}${onglet('hors', 'Hors tickets')}${onglet('tickets', 'Tickets')}`}
+      ${onglet('aujourdhui', 'Aujourd\'hui')}${onglet('agenda', 'À venir')}${onglet('demandes', 'Demandes')}${onglet('tableau', 'Tableau')}${onglet('projets', 'Projets')}${onglet('interlocuteurs', 'Interlocuteurs')}${onglet('metier', 'Métier')}${onglet('ateliers', 'Ateliers')}${onglet('recettes', 'Recettes')}${onglet('suivis', 'Suivis')}${onglet('hors', 'Hors tickets')}${onglet('tickets', 'Tickets')}`}
     </div>`;
 }
 
@@ -1145,6 +1151,110 @@ async function enregistrerCasFiliale(casId, filiale, champ, valeur) {
   }
 }
 
+// ---------- Ateliers ----------
+
+const STATUTS_ATELIER = { prevu: 'Prévu', tenu: 'Tenu, à dépouiller', depouille: 'Dépouillé' };
+function demandesDe(ids) { return (ids || []).map((id) => etat.demandes.find((d) => d.id === id)).filter(Boolean); }
+function lireNumevos(texte) {
+  return [...new Set(String(texte || '').match(/\d{1,5}/g) || [])].map((num) => etat.demandes.find((d) => String(d.cle).split('-')[1] === num)).filter(Boolean);
+}
+function vueAteliers() {
+  const tous = (etat.ateliers || []).slice().sort((a, b) => String(b.date_atelier || '').localeCompare(String(a.date_atelier || '')));
+  const groupes = [['tenu', 'À dépouiller'], ['prevu', 'À venir'], ['depouille', 'Dépouillés']];
+  const ligne = (a) => `<a class="ligne-atelier" href="#atelier/${a.id}"><time>${a.date_atelier ? n(jourCourt(a.date_atelier)) : 'Sans date'}</time><b>${n(a.titre)}</b><span class="doux">${n((a.participants || []).join(', '))}</span><span class="sujets-lies">${demandesDe(a.sujets).map((d) => puceNumevo(d)).join('')}</span></a>`;
+  return `${entete('Ateliers', `${tous.filter((a) => a.statut === 'prevu').length} à venir, ${tous.filter((a) => a.statut === 'tenu').length} à dépouiller`)}
+    <section class="carte bloc"><h2>Préparer un atelier</h2><form class="ajout-question" data-form="atelier"><input type="text" name="titre" placeholder="Objet, par exemple Point Lumergy" aria-label="Objet" required autocomplete="off"><input type="date" name="date" aria-label="Date" value="${aujourdhui()}"><input type="text" name="participants" placeholder="Participants, séparés par des virgules" aria-label="Participants" autocomplete="off"><input type="text" name="sujets" placeholder="NUMEVO, par exemple 736, 711" aria-label="NUMEVO concernés" autocomplete="off"><button class="bouton" type="submit">Préparer</button></form></section>
+    ${groupes.map(([st, lib]) => { const l = tous.filter((a) => a.statut === st); return l.length ? `<section class="carte bloc"><h2>${lib}</h2>${l.map(ligne).join('')}</section>` : ''; }).join('')}`;
+}
+/** Ordre du jour assemblé à partir des demandes : contexte, questions ouvertes (celles posées aux participants en tête), décisions récentes et prochaines étapes. */
+function ordreDuJour(a) {
+  const parts = (a.participants || []).map((p) => p.toLowerCase());
+  const lignes = [`# ${a.titre}`, '', a.date_atelier ? `Le ${jourCourt(a.date_atelier)}${(a.participants || []).length ? `, avec ${a.participants.join(', ')}` : ''}.` : '', a.objectif ? `\nObjectif. ${a.objectif}` : ''];
+  for (const d of demandesDe(a.sujets)) {
+    lignes.push('', `## ${d.cle} (${d.titre})`);
+    if (d.sujet.contexte_court) lignes.push(d.sujet.contexte_court);
+    const qs = questionsDe(d).sort((x, y) => Number(!personnes(x.destinataire || '').some((p) => parts.includes(p.toLowerCase()))) - Number(!personnes(y.destinataire || '').some((p) => parts.includes(p.toLowerCase()))));
+    if (qs.length) { lignes.push('', '### Questions à trancher'); for (const q of qs) lignes.push(`- ${q.texte}${q.destinataire ? ` (${q.destinataire})` : ''}`); }
+    const decs = decisionsDe(d).filter((x) => x.statut === 'active').slice(0, 4);
+    if (decs.length) { lignes.push('', '### Déjà décidé'); for (const x of decs) lignes.push(`- ${x.texte}${x.date_decision ? ` (${jourCourt(x.date_decision)})` : ''}`); }
+    const venir = String(d.sujet.a_venir || '').split('\n').map((x) => x.trim()).filter(Boolean);
+    if (venir.length) { lignes.push('', '### Prochaines étapes connues'); for (const v of venir) lignes.push(`- ${v}`); }
+  }
+  return lignes.filter((x, i, t) => !(x === '' && t[i - 1] === '')).join('\n').trim();
+}
+function vueAtelier() {
+  const id = etat.fond.slice(9);
+  const a = (etat.ateliers || []).find((x) => x.id === id);
+  if (!a) return `${entete('Atelier introuvable')}<p><a href="#ateliers">Retour aux ateliers</a></p>`;
+  const demandes = demandesDe(a.sujets);
+  const parts = (a.participants || []).map((p) => p.toLowerCase());
+  const autres = etat.demandes.filter((d) => !a.sujets.includes(d.id) && questionsDe(d).some((q) => personnes(q.destinataire || '').some((p) => parts.includes(p.toLowerCase()))));
+  return `<header class="haut fiche-tete"><div><a class="retour" href="#ateliers">Ateliers</a><h1>${n(a.titre)}</h1><p>${a.date_atelier ? n(jourCourt(a.date_atelier)) : 'Sans date'}${(a.participants || []).length ? `, avec ${n(a.participants.join(', '))}` : ''}</p></div>
+      <div class="actions-fiche"><span class="etat-fiche ${a.statut === 'depouille' ? 'validee' : a.statut === 'tenu' ? 'a_verifier' : ''}">${n(STATUTS_ATELIER[a.statut])}</span></div></header>
+    <div class="fiche-corps">
+      <div>
+        <section class="carte bloc"><h2>Ordre du jour</h2><textarea class="texte-metier code" rows="14" data-atelier="${a.id}" data-champ-atelier="ordre_du_jour">${n(a.ordre_du_jour || '')}</textarea>
+          <div class="boutons"><button class="bouton second" data-action="atelier-assembler" data-atelier="${a.id}">${a.ordre_du_jour ? 'Réassembler depuis les demandes' : 'Assembler depuis les demandes'}</button><button class="bouton second" data-action="atelier-copier" data-atelier="${a.id}" data-champ="ordre_du_jour">Copier</button></div></section>
+        <section class="carte bloc"><h2>Notes prises pendant l'atelier</h2><textarea class="texte-metier" rows="10" data-atelier="${a.id}" data-champ-atelier="notes_brutes" placeholder="Tes notes brutes, ou la transcription. Ensuite, demande à Claude de dépouiller l'atelier : compte rendu, décisions, questions et tâches.">${n(a.notes_brutes || '')}</textarea>
+          ${a.statut === 'prevu' ? `<div class="boutons"><button class="bouton" data-action="atelier-tenu" data-atelier="${a.id}">Atelier tenu</button></div>` : ''}
+          ${a.statut === 'tenu' ? '<p class="marque gel">À dépouiller avec Claude dans une conversation.</p>' : ''}</section>
+        ${a.cr ? `<section class="carte bloc"><h2>Compte rendu</h2><div class="contenu-fiche">${rendreMarkdown(a.cr)}</div><div class="boutons"><button class="bouton second" data-action="atelier-copier" data-atelier="${a.id}" data-champ="cr">Copier le compte rendu</button></div></section>` : ''}
+      </div>
+      <aside class="cote">
+        ${demandes.map((d) => `<section class="carte bloc"><h2>${puceNumevo(d, true)}</h2><p><b>${n(d.titre)}</b></p>${d.sujet.contexte_court ? `<p class="doux">${n(d.sujet.contexte_court)}</p>` : ''}${questionsDe(d).map((q) => `<div class="question"><p>${n(q.texte)}</p><div class="meta">${q.destinataire ? `<span>À ${n(q.destinataire)}</span>` : ''}</div></div>`).join('')}</section>`).join('')}
+        ${autres.length ? `<section class="carte bloc"><h2>Autres questions aux participants</h2>${autres.map((d) => `<div class="question">${puceNumevo(d, true)} ${questionsDe(d).filter((q) => personnes(q.destinataire || '').some((p) => parts.includes(p.toLowerCase()))).map((q) => `<p>${n(q.texte)} <small class="doux">(${n(q.destinataire)})</small></p>`).join('')}</div>`).join('')}</section>` : ''}
+      </aside>
+    </div>`;
+}
+async function majAtelier(id, modif) {
+  const a = etat.ateliers.find((x) => x.id === id);
+  await verifier(base.from('atlas_ateliers').update({ ...modif, maj_le: new Date().toISOString() }).eq('id', id), 'Enregistrement de l\'atelier');
+  if (a) Object.assign(a, modif);
+}
+
+// ---------- Recettes ----------
+
+const STATUTS_TEST = { a_tester: 'À tester', ok: 'OK', ko: 'KO', bloque: 'Bloqué', non_applicable: 'Sans objet' };
+function bilanRecette(r) {
+  const cas = (etat.casTest || []).filter((c) => c.recette_id === r.id);
+  const compte = Object.fromEntries(Object.keys(STATUTS_TEST).map((k) => [k, cas.filter((c) => c.statut === k).length]));
+  return { cas, compte, total: cas.length, faits: cas.length - compte.a_tester };
+}
+function barreRecette(r) {
+  const { compte, total } = bilanRecette(r);
+  if (!total) return '<span class="doux">Aucun cas de test</span>';
+  return `<span class="barre-recette">${['ok', 'ko', 'bloque', 'non_applicable', 'a_tester'].map((k) => (compte[k] ? `<i class="${k}" style="flex:${compte[k]}" title="${STATUTS_TEST[k]} : ${compte[k]}"></i>` : '')).join('')}</span><small>${compte.ok} OK, ${compte.ko} KO, ${compte.bloque} bloqué${compte.bloque > 1 ? 's' : ''}, ${compte.a_tester} à tester</small>`;
+}
+function vueRecettes() {
+  const toutes = (etat.recettes || []).slice().sort((a, b) => (a.statut === 'terminee') - (b.statut === 'terminee') || String(b.maj_le).localeCompare(String(a.maj_le)));
+  return `${entete('Recettes', `${toutes.filter((r) => r.statut !== 'terminee').length} en cours`)}
+    <section class="carte bloc"><h2>Nouvelle recette</h2><form class="ajout-question" data-form="recette"><input type="text" name="titre" placeholder="Objet, par exemple Éditions remises hors BPU" aria-label="Objet" required autocomplete="off"><input type="text" name="numevo" placeholder="NUMEVO" aria-label="NUMEVO" autocomplete="off" style="flex:0 1 8em"><input type="text" name="environnement" placeholder="Environnement (TST, préprod)" aria-label="Environnement" autocomplete="off" style="flex:0 1 12em"><button class="bouton" type="submit">Créer</button></form></section>
+    <section class="carte bloc">${toutes.map((r) => { const d = etat.demandes.find((x) => x.id === r.sujet_id); return `<a class="ligne-recette ${r.statut}" href="#recette/${r.id}">${d ? puceNumevo(d) : '<span></span>'}<b>${n(r.titre)}</b><span class="doux">${n(r.environnement || '')}</span><span class="bilan">${barreRecette(r)}</span></a>`; }).join('') || '<p class="doux">Aucune recette.</p>'}</section>`;
+}
+function vueRecette() {
+  const id = etat.fond.slice(9);
+  const r = (etat.recettes || []).find((x) => x.id === id);
+  if (!r) return `${entete('Recette introuvable')}<p><a href="#recettes">Retour aux recettes</a></p>`;
+  const d = etat.demandes.find((x) => x.id === r.sujet_id);
+  const { cas } = bilanRecette(r);
+  return `<header class="haut fiche-tete"><div><a class="retour" href="#recettes">Recettes</a><h1>${n(r.titre)}</h1><p>${d ? `${puceNumevo(d, true)} ` : ''}${n(r.environnement || '')}</p></div>
+      <div class="actions-fiche"><select data-recette-statut="${r.id}" aria-label="Statut de la recette">${[['preparation', 'En préparation'], ['en_cours', 'En cours'], ['terminee', 'Terminée']].map(([k, v]) => `<option value="${k}" ${r.statut === k ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="bouton second" data-action="recette-copier" data-recette="${r.id}">Copier l'état pour le métier</button></div></header>
+    <section class="carte bloc"><div class="bilan-large">${barreRecette(r)}</div>
+      <div class="cas-tests">${cas.map((c) => `<details class="cas-test ${c.statut}" ${etat.casOuvert === c.id ? 'open' : ''} data-cas-test="${c.id}"><summary><b>${c.numero}</b><span>${n(c.titre)}</span>${c.anomalie ? `<span class="cle">${n(c.anomalie)}</span>` : ''}<select data-test="${c.id}" data-champ-test="statut" aria-label="Statut du cas">${Object.entries(STATUTS_TEST).map(([k, v]) => `<option value="${k}" ${c.statut === k ? 'selected' : ''}>${v}</option>`).join('')}</select></summary>
+        <div class="detail-test">${c.preconditions ? `<p><span class="etiq">Préconditions</span>${n(c.preconditions)}</p>` : ''}${c.etapes ? `<div><span class="etiq">Étapes</span><div class="contenu-fiche">${rendreMarkdown(c.etapes)}</div></div>` : ''}${c.resultat_attendu ? `<p><span class="etiq">Attendu</span>${n(c.resultat_attendu)}</p>` : ''}
+          <label>Résultat obtenu<textarea rows="2" data-test="${c.id}" data-champ-test="resultat_obtenu">${n(c.resultat_obtenu || '')}</textarea></label>
+          <div class="ligne-test"><label>Anomalie (ticket)<input type="text" data-test="${c.id}" data-champ-test="anomalie" value="${n(c.anomalie || '')}" autocomplete="off"></label><label>Testé par<input type="text" data-test="${c.id}" data-champ-test="testeur" value="${n(c.testeur || '')}" autocomplete="off"></label><label>Le<input type="date" data-test="${c.id}" data-champ-test="teste_le" value="${n(c.teste_le || '')}"></label></div></div></details>`).join('') || '<p class="doux">Aucun cas de test. Ajoute-les ici, ou demande à Claude de les rédiger à partir de la spécification.</p>'}</div>
+      <form class="ajout-test" data-form="cas-test" data-recette="${r.id}"><input type="text" name="titre" placeholder="Nouveau cas de test" aria-label="Intitulé du cas" required autocomplete="off"><textarea name="etapes" rows="2" placeholder="Étapes (facultatif)" aria-label="Étapes"></textarea><input type="text" name="attendu" placeholder="Résultat attendu (facultatif)" aria-label="Résultat attendu" autocomplete="off"><button class="bouton second" type="submit">Ajouter</button></form></section>`;
+}
+function etatRecettePourMetier(r) {
+  const { cas, compte, total } = bilanRecette(r);
+  const d = etat.demandes.find((x) => x.id === r.sujet_id);
+  const lignes = [`${d ? `Pour le ${d.cle}, la` : 'La'} recette « ${r.titre} » compte ${total} cas de test : ${compte.ok} validé${compte.ok > 1 ? 's' : ''}, ${compte.ko} en anomalie, ${compte.bloque} bloqué${compte.bloque > 1 ? 's' : ''} et ${compte.a_tester} restant${compte.a_tester > 1 ? 's' : ''} à tester.`];
+  const pb = cas.filter((c) => c.statut === 'ko' || c.statut === 'bloque');
+  if (pb.length) { lignes.push('', 'Points à corriger ou à débloquer'); for (const c of pb) lignes.push(`- ${c.numero}. ${c.titre}${c.resultat_obtenu ? `, ${c.resultat_obtenu}` : ''}${c.anomalie ? ` (${c.anomalie})` : ''}`); }
+  return lignes.join('\n').replace(/ : /g, ', ');
+}
+
 // ---------- Vue Points métier ----------
 
 function vueMetier() {
@@ -1837,6 +1947,7 @@ async function panneauDemande(cle) {
     <div class="section"><h3>Tâches</h3><div class="carte">
       <ul class="taches">${taches.map((t) => ligneTache(t)).join('')}</ul>${formulaireTache(`data-sujet="${d.id}"`)}</div></div>
     ${blocDecisionsQuestions(d)}
+    ${((rs, ats) => (rs.length || ats.length ? `<div class="section"><h3>Recettes et ateliers</h3><div class="carte">${rs.map((r) => `<a class="ligne-recette" href="#recette/${r.id}"><b>${n(r.titre)}</b><span class="bilan">${barreRecette(r)}</span></a>`).join('')}${ats.map((a) => `<a class="ligne-fiche" href="#atelier/${a.id}"><b>${n(a.titre)}</b><small>${a.date_atelier ? n(jourCourt(a.date_atelier)) : ''}, ${n(STATUTS_ATELIER[a.statut])}</small></a>`).join('')}</div></div>` : ''))((etat.recettes || []).filter((r) => r.sujet_id === d.id), (etat.ateliers || []).filter((a) => (a.sujets || []).includes(d.id)))}
     ${((fs, ds) => (fs.length || ds.length ? `<div class="section"><h3>Connaissance liée</h3><div class="carte">${fs.map((f) => `<a class="ligne-fiche" href="#fiche/${n(f.slug)}"><b>${n(f.titre)}</b><small>${n(f.domaine)}</small>${pastilleEtatFiche(f.etat)}</a>`).join('')}${ds.map((x) => `<a class="ligne-fiche" href="#document/${x.id}"><b>${n(x.nom)}</b><small>${n(x.type_doc || 'Document')}</small></a>`).join('')}</div></div>` : ''))((etat.fiches || []).filter((f) => (f.sujets || []).includes(d.id)), (etat.documents || []).filter((x) => x.statut === 'actif' && (x.sujets || []).includes(d.id)))}
 
     ${planner.length ? `<div class="section"><details><summary>Repris de Planner</summary><div style="margin-top:8px">${planner.map((x) => `<div class="note planner"><div class="texte-jira">${rendreTexteJira(x.texte)}</div></div>`).join('')}</div></details></div>` : ''}
@@ -2148,6 +2259,10 @@ function vueDeBase(hash) {
   if (hash.startsWith('#demandes')) return ['demandes', vueDemandes];
   if (hash.startsWith('#agenda')) return ['agenda', vueAgenda];
   if (hash.startsWith('#decisions')) return ['decisions', vueDecisions];
+  if (hash.startsWith('#ateliers')) return ['ateliers', vueAteliers];
+  if (hash.startsWith('#atelier/')) return ['ateliers', vueAtelier];
+  if (hash.startsWith('#recettes')) return ['recettes', vueRecettes];
+  if (hash.startsWith('#recette/')) return ['recettes', vueRecette];
   if (hash.startsWith('#encyclopedie')) return ['encyclopedie', vueEncyclopedie];
   if (hash.startsWith('#fiche/')) return ['encyclopedie', vueFiche];
   if (hash.startsWith('#glossaire')) return ['glossaire', vueGlossaire];
@@ -2385,6 +2500,25 @@ document.addEventListener('click', (evenement) => {
       },
       'fiche-modifier': () => { etat.ficheEdition = action.dataset.slug; dessinerFond(); window.scrollTo(0, 0); },
       'fiche-annuler': () => { etat.ficheEdition = null; dessinerFond(); },
+      'atelier-assembler': async () => {
+        const a = etat.ateliers.find((x) => x.id === action.dataset.atelier);
+        if (!a) return;
+        const avant = a.ordre_du_jour || null;
+        await majAtelier(a.id, { ordre_du_jour: ordreDuJour(a) });
+        dessinerFond();
+        if (avant) bulle('Ordre du jour réassemblé', false, async () => { await majAtelier(a.id, { ordre_du_jour: avant }); dessinerFond(); });
+      },
+      'atelier-copier': async () => {
+        const a = etat.ateliers.find((x) => x.id === action.dataset.atelier);
+        const champ = document.querySelector(`textarea[data-atelier="${action.dataset.atelier}"][data-champ-atelier="${action.dataset.champ}"]`);
+        await navigator.clipboard.writeText(champ ? champ.value : ((a && a[action.dataset.champ]) || ''));
+        bulle('Copié');
+      },
+      'atelier-tenu': async () => { await majAtelier(action.dataset.atelier, { statut: 'tenu' }); dessinerFond(); },
+      'recette-copier': async () => {
+        const r = etat.recettes.find((x) => x.id === action.dataset.recette);
+        if (r) { await navigator.clipboard.writeText(etatRecettePourMetier(r)); bulle('État de la recette copié'); }
+      },
       'cas-macro': () => { etat.filtreMacro = action.dataset.macro === 'Tous' ? null : action.dataset.macro; dessinerFond(); },
       'registre-appliquer': () => appliquerRegistre(),
       'registre-annuler': () => { etat.apercuRegistre = null; dessinerFond(); },
@@ -2583,6 +2717,29 @@ document.addEventListener('submit', (evenement) => {
       etat.texteRechercheDocs = q;
       etat.resultatsDocs = q ? await verifier(base.rpc('atlas_chercher_docs', { q }), 'Recherche dans les documents') : null;
       dessinerFond();
+    } else if (type === 'atelier') {
+      const el = formulaire.elements;
+      const sujets = lireNumevos(el.sujets.value).map((d) => d.id);
+      const [a] = await verifier(base.from('atlas_ateliers').insert({ titre: el.titre.value.trim(), date_atelier: el.date.value || null, participants: el.participants.value.split(',').map((x) => x.trim()).filter(Boolean), sujets, statut: 'prevu' }).select(), 'Création de l\'atelier');
+      a.ordre_du_jour = ordreDuJour(a);
+      await majAtelier(a.id, { ordre_du_jour: a.ordre_du_jour });
+      etat.ateliers.push(a);
+      location.hash = `#atelier/${a.id}`;
+    } else if (type === 'recette') {
+      const el = formulaire.elements;
+      const d = lireNumevos(el.numevo.value)[0];
+      const [r] = await verifier(base.from('atlas_recettes').insert({ titre: el.titre.value.trim(), sujet_id: d ? d.id : null, environnement: el.environnement.value.trim() || null, statut: 'preparation' }).select(), 'Création de la recette');
+      etat.recettes.push(r);
+      location.hash = `#recette/${r.id}`;
+    } else if (type === 'cas-test') {
+      const el = formulaire.elements;
+      const rid = formulaire.dataset.recette;
+      const numero = Math.max(0, ...(etat.casTest || []).filter((c) => c.recette_id === rid).map((c) => c.numero)) + 1;
+      const [c] = await verifier(base.from('atlas_cas_test').insert({ recette_id: rid, numero, titre: el.titre.value.trim(), etapes: el.etapes.value.trim() || null, resultat_attendu: el.attendu.value.trim() || null, statut: 'a_tester' }).select(), 'Ajout du cas de test');
+      etat.casTest.push(c);
+      dessinerFond();
+      const champ = document.querySelector('.ajout-test input[name=titre]');
+      if (champ) champ.focus();
     } else if (type === 'observation') {
       const el = formulaire.elements;
       const texte = el.texte.value.trim();
@@ -2679,6 +2836,22 @@ document.addEventListener('change', (evenement) => {
       const resume = etat.fiches.find((x) => x.id === c.fiche.id);
       if (resume) Object.assign(resume, modif);
       dessinerFond();
+    });
+  } else if (el.dataset.champAtelier) {
+    tenter(() => majAtelier(el.dataset.atelier, { [el.dataset.champAtelier]: el.value }));
+  } else if (el.dataset.recetteStatut) {
+    tenter(async () => { await verifier(base.from('atlas_recettes').update({ statut: el.value, maj_le: new Date().toISOString() }).eq('id', el.dataset.recetteStatut), 'Statut de la recette'); const r = etat.recettes.find((x) => x.id === el.dataset.recetteStatut); if (r) r.statut = el.value; });
+  } else if (el.dataset.test) {
+    const champ = el.dataset.champTest;
+    const modif = { [champ]: el.value.trim() || (champ === 'statut' ? 'a_tester' : null), maj_le: new Date().toISOString() };
+    if (champ === 'statut' && el.value !== 'a_tester') { const c = etat.casTest.find((x) => x.id === el.dataset.test); if (c && !c.teste_le) modif.teste_le = aujourdhui(); }
+    tenter(async () => {
+      await verifier(base.from('atlas_cas_test').update(modif).eq('id', el.dataset.test), 'Enregistrement du test');
+      const c = etat.casTest.find((x) => x.id === el.dataset.test);
+      if (c) Object.assign(c, modif);
+      const r = c && etat.recettes.find((x) => x.id === c.recette_id);
+      if (r) { await verifier(base.from('atlas_recettes').update({ maj_le: new Date().toISOString(), ...(r.statut === 'preparation' ? { statut: 'en_cours' } : {}) }).eq('id', r.id), 'Recette'); if (r.statut === 'preparation') r.statut = 'en_cours'; }
+      if (champ === 'statut') { etat.casOuvert = el.dataset.test; dessinerFond(); }
     });
   } else if (el.id === 'fichier-registre') {
     const fichier = el.files[0];

@@ -741,3 +741,42 @@ mark { background: color-mix(in srgb, var(--e5) 55%, transparent); color: inheri
 .saisie-observation .ligne > * { flex: 1 1 10em; }
 .saisie-observation .ligne > input[type=date] { flex: 0 0 10em; }
 .saisie-observation .ligne > button { flex: 0 0 auto; }
+
+/* Ateliers */
+.ligne-atelier { display: grid; grid-template-columns: 6em minmax(0, 1fr) auto; gap: 2px 12px; padding: 9px 8px; border-radius: 12px; text-decoration: none; color: inherit; align-items: center; }
+.ligne-atelier:hover { background: var(--creux); }
+.ligne-atelier time { font-size: 13px; font-weight: 700; color: var(--encre-douce); }
+.ligne-atelier .doux { grid-column: 2; font-size: 13px; }
+.ligne-atelier .sujets-lies { grid-column: 3; grid-row: 1 / span 2; margin: 0; }
+.texte-metier.code { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.fiche-corps .boutons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+/* Recettes */
+.ligne-recette { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(220px, 320px); gap: 12px; align-items: center; padding: 9px 8px; border-radius: 12px; text-decoration: none; color: inherit; }
+.ligne-recette:hover { background: var(--creux); }
+.ligne-recette.terminee { opacity: .65; }
+.bilan { display: grid; gap: 3px; font-size: 12px; color: var(--encre-douce); }
+.barre-recette { display: flex; height: 9px; border-radius: 6px; overflow: hidden; background: var(--creux); }
+.barre-recette i { display: block; }
+.barre-recette .ok { background: var(--e3); }
+.barre-recette .ko { background: var(--retard); }
+.barre-recette .bloque { background: var(--e6); }
+.barre-recette .non_applicable { background: var(--trait); }
+.barre-recette .a_tester { background: transparent; }
+.bilan-large { display: grid; gap: 4px; margin-bottom: 12px; font-size: 13px; color: var(--encre-douce); }
+.bilan-large .barre-recette { height: 12px; }
+.cas-tests { display: grid; gap: 6px; }
+.cas-test { border-radius: 12px; background: var(--creux); border-left: 4px solid var(--trait); }
+.cas-test.ok { border-left-color: var(--e3); }
+.cas-test.ko { border-left-color: var(--retard); }
+.cas-test.bloque { border-left-color: var(--e6); }
+.cas-test summary { display: grid; grid-template-columns: 2em minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 8px 12px; cursor: pointer; font-size: 14px; }
+.cas-test summary select { font-size: 13px; padding: 4px 6px; }
+.detail-test { display: grid; gap: 8px; padding: 0 12px 12px 3em; font-size: 14px; }
+.detail-test p { margin: 0; }
+.detail-test label { display: grid; gap: 3px; font-size: 12.5px; font-weight: 600; color: var(--encre-douce); }
+.ligne-test { display: flex; flex-wrap: wrap; gap: 8px; }
+.ligne-test label { flex: 1 1 10em; }
+.etiq { display: inline-block; font-size: 12px; font-weight: 600; color: var(--encre-douce); margin-right: 8px; }
+.ajout-test { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; margin-top: 12px; }
+@media (max-width: 900px) { .ajout-test, .ligne-recette { grid-template-columns: 1fr; } }
