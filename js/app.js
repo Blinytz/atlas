@@ -1,11 +1,11 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=63';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=63';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=63';
-import { rendreMarkdown } from './markdown.js?v=63';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=63';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=63';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=64';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=64';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=64';
+import { rendreMarkdown } from './markdown.js?v=64';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=64';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=64';
 
-const VERSION = '63';
+const VERSION = '64';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -901,9 +901,18 @@ const LIB_PERIMETRE = Object.fromEntries(PERIMETRES);
 const RANG_PERIMETRE = Object.fromEntries(PERIMETRES.map(([k], i) => [k, i]));
 function lireLocal(cle) { try { return localStorage.getItem(cle); } catch (e) { return null; } }
 function ecrireLocal(cle, v) { try { localStorage.setItem(cle, v); } catch (e) { /* préférence perdue au rechargement, sans gravité */ } }
+function classePer(x) { return x.perimetre ? `p-${perimetreDe(x)}` : ''; }
 function vuePerimetre() { return etat.vuePerimetre || lireLocal('atlas-perimetre') || 'mien'; }
 function perimetreDe(x) { return x.perimetre && LIB_PERIMETRE[x.perimetre] ? x.perimetre : 'autre'; }
-function dansPerimetre(x) { const v = vuePerimetre(); const p = perimetreDe(x); return v === 'tout' || (v === 'mien' ? p !== 'autre' : p === v); }
+// Un élément pas encore classé (document tout juste déposé) reste visible dans « Mon périmètre » pour qu'on le classe
+function dansPerimetre(x) { const v = vuePerimetre(); if (!x.perimetre) return v === 'tout' || v === 'mien'; const p = perimetreDe(x); return v === 'tout' || (v === 'mien' ? p !== 'autre' : p === v); }
+/** Périmètre proposé pour un cas d'usage du registre : d'après son lead, et pour le commerce d'après son libellé. */
+function perimetreCas(c) {
+  const lead = String(c.lead || '');
+  if (/^achat/i.test(lead)) return 'achats';
+  if (lead === 'Commerce') return /(devis|prospect|offre|tarif|prix|promo|op[ée]ration commerciale|animation|segment|assortiment|catalogue|plan de vente|ouverture|remise|accord|condition|contrat|mercuriale|march|visite|rfa|d[ée]rog|suspect|commerciaux)/i.test(`${c.libelle} ${c.process || ''}`) ? 'avant_vente' : 'commerce';
+  return 'autre';
+}
 function triK() { return etat.triK || lireLocal('atlas-tri-k') || 'pertinence'; }
 function trierK(liste, titre, date) {
   const t = triK();
@@ -915,7 +924,7 @@ function barrePerimetre(items, { tri = true } = {}) {
   const v = vuePerimetre();
   const compte = (p) => items.filter((x) => perimetreDe(x) === p).length;
   const puce = (val, lib, c) => `<button class="k-per-choix ${v === val ? 'ici' : ''} ${LIB_PERIMETRE[val] ? `p-${val}` : ''}" data-action="k-perimetre" data-valeur="${val}">${lib}<small>${c}</small></button>`;
-  return `<div class="k-barre"><div class="k-per-choix-groupe" role="group" aria-label="Périmètre">${puce('mien', 'Mon périmètre', items.filter((x) => perimetreDe(x) !== 'autre').length)}${PERIMETRES.filter(([k]) => compte(k)).map(([k, l]) => puce(k, l, compte(k))).join('')}${puce('tout', 'Tout', items.length)}</div>
+  return `<div class="k-barre"><div class="k-per-choix-groupe" role="group" aria-label="Périmètre">${puce('mien', 'Mon périmètre', items.filter((x) => !x.perimetre || perimetreDe(x) !== 'autre').length)}${PERIMETRES.filter(([k]) => compte(k)).map(([k, l]) => puce(k, l, compte(k))).join('')}${puce('tout', 'Tout', items.length)}</div>
     ${tri ? `<label class="k-tri">Trier<select id="tri-k">${[['pertinence', 'Par périmètre'], ['recent', 'Plus récents'], ['alpha', 'De A à Z']].map(([k, l]) => `<option value="${k}" ${triK() === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}</div>`;
 }
 /** Sélecteur de périmètre d'un élément, pour le reclasser en un clic. */
@@ -961,7 +970,7 @@ function vueEncyclopedie() {
   const ordonner = (l) => trierK(l, (f) => f.titre, (f) => f.maj_le);
   const nouveautes = [...toutes.filter((f) => String(f.maj_le || '') > String(vuLe())).map((f) => ({ type: 'fiche', x: f, date: f.maj_le })), ...(etat.documents || []).filter((d) => d.statut === 'actif' && String(d.cree_le || '') > String(vuLe())).map((d) => ({ type: 'doc', x: d, date: d.cree_le }))].sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const aRevoir = toutes.filter((f) => demandesBougees(f).length);
-  const ligne = (f) => `<a class="k-ligne k-ligne-fiche p-${perimetreDe(f)}" href="#fiche/${n(f.slug)}" data-texte="${n(`${f.titre} ${f.chapeau || ''} ${f.domaine}`.toLowerCase())}"><span class="k-nom">${n(f.titre)}${marqueNouveau(f.maj_le, f.cree_le)}</span><span class="k-resume">${n(texteBrut(f.chapeau || '', 160))}</span>${pointEtat(f.etat)}</a>`;
+  const ligne = (f) => `<a class="k-ligne k-ligne-fiche ${classePer(f)}" href="#fiche/${n(f.slug)}" data-texte="${n(`${f.titre} ${f.chapeau || ''} ${f.domaine}`.toLowerCase())}"><span class="k-nom">${n(f.titre)}${marqueNouveau(f.maj_le, f.cree_le)}</span><span class="k-resume">${n(texteBrut(f.chapeau || '', 160))}</span>${pointEtat(f.etat)}</a>`;
   // Domaines rangés par périmètre dominant, puis par nom
   const rangDomaine = (d) => Math.min(...fiches.filter((f) => f.domaine === d).map((f) => RANG_PERIMETRE[perimetreDe(f)]));
   const domainesTries = domaines.slice().sort((a, b) => rangDomaine(a) - rangDomaine(b) || a.localeCompare(b, 'fr'));
@@ -1141,7 +1150,7 @@ function ligneDocument(doc) {
 }
 function ligneDocK(doc) {
   const f = formatDoc(doc);
-  return `<div class="k-ligne k-doc p-${perimetreDe(doc)} ${doc.statut === 'remplace' ? 'remplace' : ''}" data-texte="${n(`${doc.nom} ${doc.resume || ''} ${doc.type_doc || ''} ${doc.domaine || ''}`.toLowerCase())}">
+  return `<div class="k-ligne k-doc ${classePer(doc)} ${doc.statut === 'remplace' ? 'remplace' : ''}" data-texte="${n(`${doc.nom} ${doc.resume || ''} ${doc.type_doc || ''} ${doc.domaine || ''}`.toLowerCase())}">
     <span class="k-format f-${f}">${f === 'lien' ? 'Lien' : f.toUpperCase()}</span>
     <a class="k-doc-nom" href="#document/${doc.id}"><span class="k-nom">${n(nomSansExtension(doc.nom))}</span><span class="k-resume">${n(doc.resume || doc.description || '')}</span></a>
     <span class="k-col">${n(doc.type_doc || '')}</span><span class="k-col">${n(doc.filiale || '')}</span><span class="k-col k-date">${doc.date_doc ? n(jourCourt(doc.date_doc)) : ''}</span>
@@ -1254,7 +1263,7 @@ function vueCas() {
   const groupe = (mp) => {
     const cas = actifs.filter((c) => (c.macro_process || 'Sans macro process') === mp);
     const procs = [...new Set(cas.map((c) => c.process || 'Process non défini'))].sort((a, b) => (a === 'Process non défini') - (b === 'Process non défini') || a.localeCompare(b, 'fr', { numeric: true }));
-    return `<section class="k-groupe macro"><h2 class="k-groupe-titre"><span class="k-mp">${n(mp)}</span> ${n(libMacro(mp))} <small>${cas.length}</small></h2><div class="k-liste">${procs.map((pr) => `<div class="k-process"><h3 class="process">${n(pr)}</h3>${cas.filter((c) => (c.process || 'Process non défini') === pr).sort((a, b) => String(a.code || '~').localeCompare(String(b.code || '~'), 'fr', { numeric: true })).map((c) => `<a class="k-ligne ligne-cas p-${perimetreDe(c)}" href="#cas/${c.id}" data-texte="${n(normaliser(`${c.code || ''} ${c.libelle} ${c.lead || ''} ${pr}`))}"><span class="code">${n(c.code || '')}</span><span class="k-nom">${n(c.libelle)}</span><span class="k-col">${n(c.lead || '')}</span><span class="couverture">${estDecrit(c) ? filiales.map((f) => { const d = descriptionFiliale(c, f); return `<i class="${d && d.pratique ? (d.fiabilite === 'constate' ? 'plein' : 'demi') : ''}" title="${n(f)}">${n(f.slice(0, 1))}</i>`; }).join('') : ''}</span><span class="obs">${obsPar.get(c.id) ? `${obsPar.get(c.id)} obs.` : ''}</span></a>`).join('')}</div>`).join('')}</div></section>`;
+    return `<section class="k-groupe macro"><h2 class="k-groupe-titre"><span class="k-mp">${n(mp)}</span> ${n(libMacro(mp))} <small>${cas.length}</small></h2><div class="k-liste">${procs.map((pr) => `<div class="k-process"><h3 class="process">${n(pr)}</h3>${cas.filter((c) => (c.process || 'Process non défini') === pr).sort((a, b) => String(a.code || '~').localeCompare(String(b.code || '~'), 'fr', { numeric: true })).map((c) => `<a class="k-ligne ligne-cas ${classePer(c)}" href="#cas/${c.id}" data-texte="${n(normaliser(`${c.code || ''} ${c.libelle} ${c.lead || ''} ${pr}`))}"><span class="code">${n(c.code || '')}</span><span class="k-nom">${n(c.libelle)}</span><span class="k-col">${n(c.lead || '')}</span><span class="couverture">${estDecrit(c) ? filiales.map((f) => { const d = descriptionFiliale(c, f); return `<i class="${d && d.pratique ? (d.fiabilite === 'constate' ? 'plein' : 'demi') : ''}" title="${n(f)}">${n(f.slice(0, 1))}</i>`; }).join('') : ''}</span><span class="obs">${obsPar.get(c.id) ? `${obsPar.get(c.id)} obs.` : ''}</span></a>`).join('')}</div>`).join('')}</div></section>`;
   };
   const registre = `<p class="doux petit">Fichier Excel du registre. Les nouveaux cas sont ajoutés, les modifiés gardent leur historique, les disparus sont marqués retirés.</p><label class="bouton second k-fichier"><input type="file" id="fichier-registre" accept=".xlsx,.xlsm">Choisir le fichier Excel</label>`;
   return `${enteteK('Cas d\'usage', [`<b>${actifs.length}</b> cas d'usage`, `${decrits} décrit${decrits > 1 ? 's' : ''} pour une filiale au moins`, version ? `registre « ${n(version.libelle)} »` : ''], { recherche: { id: 'filtre-cas', texte: 'Filtrer les cas d\'usage' }, actions: menuK('Nouvelle version du registre', registre, { id: 'menu-registre' }) })}
@@ -1346,7 +1355,7 @@ async function appliquerRegistre() {
   const libelle = ($('#libelle-version-registre') || {}).value || a.fichier;
   const { ajouts, modifs, retraits } = a.diff;
   const maintenant = new Date().toISOString();
-  for (let i = 0; i < ajouts.length; i += 200) await verifier(base.from('atlas_cas_usage').insert(ajouts.slice(i, i + 200).map((c) => ({ cle: c.cle, code: c.code, libelle: c.libelle, macro_process: c.macro_process, macro_libelle: c.macro_libelle, process: c.process, lead: c.lead, attributs: c.attributs || {}, statut: 'actif', version_registre: libelle, historique: [] }))), 'Ajout des cas d\'usage');
+  for (let i = 0; i < ajouts.length; i += 200) await verifier(base.from('atlas_cas_usage').insert(ajouts.slice(i, i + 200).map((c) => ({ cle: c.cle, code: c.code, libelle: c.libelle, macro_process: c.macro_process, macro_libelle: c.macro_libelle, process: c.process, lead: c.lead, attributs: c.attributs || {}, perimetre: perimetreCas(c), statut: 'actif', version_registre: libelle, historique: [] }))), 'Ajout des cas d\'usage');
   for (const m of modifs) {
     const avant = Object.fromEntries(m.champs.map((k) => [k, m.ancien[k]]));
     const historique = [...(m.ancien.historique || []), { date: maintenant, version: libelle, avant, statut: m.ancien.statut }];
