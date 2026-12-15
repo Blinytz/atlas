@@ -780,3 +780,4 @@ mark { background: color-mix(in srgb, var(--e5) 55%, transparent); color: inheri
 .etiq { display: inline-block; font-size: 12px; font-weight: 600; color: var(--encre-douce); margin-right: 8px; }
 .ajout-test { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; margin-top: 12px; }
 @media (max-width: 900px) { .ajout-test, .ligne-recette { grid-template-columns: 1fr; } }
+.renvoi + .renvoi::before { content: ","; }

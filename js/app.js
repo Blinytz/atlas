@@ -1,11 +1,11 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=60';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=60';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=60';
-import { rendreMarkdown } from './markdown.js?v=60';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=60';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=60';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=61';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=61';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=61';
+import { rendreMarkdown } from './markdown.js?v=61';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=61';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=61';
 
-const VERSION = '60';
+const VERSION = '61';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -876,7 +876,51 @@ function vueEncyclopedie() {
   const sous = `${fiches.length} fiche${fiches.length > 1 ? 's' : ''} dans ${domaines.length} domaine${domaines.length > 1 ? 's' : ''}${aVerifier ? `, ${aVerifier} à relire` : ''}. ${(etat.glossaire || []).length} termes au glossaire, ${(etat.documents || []).filter((d) => d.statut === 'actif').length} documents.`;
   return `${entete('Encyclopédie', sous, '<label class="filtre-texte">Filtrer<input type="search" id="filtre-fiches" autocomplete="off" aria-label="Filtrer les fiches"></label>')}
     <section class="domaines">${domaines.map((dom) => `<article class="carte domaine"><h2>${n(dom)}</h2>${fiches.filter((f) => f.domaine === dom).map((f) => `<a class="ligne-fiche" href="#fiche/${n(f.slug)}" data-texte="${n(`${f.titre} ${f.chapeau || ''} ${dom}`.toLowerCase())}"><b>${n(f.titre)}</b>${f.chapeau ? `<small>${n(texteBrut(f.chapeau, 140))}</small>` : ''}${pastilleEtatFiche(f.etat)}</a>`).join('')}</article>`).join('') || '<p class="vide">Aucune fiche pour l\'instant.</p>'}</section>
+    <section class="carte bloc"><h2>Importer un paquet de connaissance</h2><p class="doux">Fichier préparé par Claude : fiches, sources et termes du glossaire. Une fiche qui existe déjà reçoit une nouvelle version, l'ancienne est archivée.</p><label class="zone-depot petite"><input type="file" id="paquet-connaissance" accept=".json"><b>Choisir le fichier</b></label><div id="journal-paquet" class="journal-docs" aria-live="polite"></div></section>
     <section class="carte bloc"><h2>Nouvelle fiche</h2><form class="ajout-question" data-form="fiche-nouvelle"><input type="text" name="titre" placeholder="Titre, par exemple Promotions chez Sider" aria-label="Titre de la fiche" required autocomplete="off"><input type="text" name="domaine" list="liste-domaines" placeholder="Domaine" aria-label="Domaine" required autocomplete="off"><datalist id="liste-domaines">${domaines.map((d) => `<option value="${n(d)}">`).join('')}</datalist><button class="bouton" type="submit">Créer</button></form></section>`;
+}
+/** Paquet préparé par Claude : { fiches: [{ slug, titre, domaine, chapeau, contenu, etat, numevos }], sources: [{ slug, numero, … }], glossaire: [{ terme, … }] }. */
+async function importerPaquet(paquet) {
+  const journal = (t) => { const z = $('#journal-paquet'); if (z) z.insertAdjacentHTML('beforeend', `<div>${n(t)}</div>`); };
+  const idDe = (cles) => (cles || []).map((c) => (etat.parNumevo.get(c) || {}).id).filter(Boolean);
+  let creees = 0; let versions = 0;
+  for (const f of paquet.fiches || []) {
+    const [existante] = await verifier(base.from('atlas_fiches').select('*').eq('slug', f.slug), 'Lecture de la fiche');
+    const champs = { titre: f.titre, domaine: f.domaine, chapeau: f.chapeau || null, contenu: f.contenu || '', etat: f.etat || 'a_verifier', sujets: idDe(f.numevos), maj_le: new Date().toISOString() };
+    if (existante) {
+      await verifier(base.from('atlas_fiches_versions').insert({ fiche_id: existante.id, version: existante.version, titre: existante.titre, chapeau: existante.chapeau, contenu: existante.contenu, motif: f.motif || 'Mise à jour par paquet', auteur: 'Claude' }), 'Archivage');
+      await verifier(base.from('atlas_fiches').update({ ...champs, version: existante.version + 1 }).eq('id', existante.id), 'Mise à jour de la fiche');
+      versions++;
+    } else {
+      await verifier(base.from('atlas_fiches').insert({ slug: f.slug, ...champs, version: 1 }), 'Création de la fiche');
+      creees++;
+    }
+  }
+  const fiches = await verifier(base.from('atlas_fiches').select('id,slug'), 'Lecture des fiches');
+  const idFiche = new Map(fiches.map((x) => [x.slug, x.id]));
+  const parFiche = new Map();
+  for (const x of paquet.sources || []) { if (!parFiche.has(x.slug)) parFiche.set(x.slug, []); parFiche.get(x.slug).push(x); }
+  for (const [slug, liste] of parFiche) {
+    const id = idFiche.get(slug);
+    if (!id) continue;
+    await verifier(base.from('atlas_fiche_sources').delete().eq('fiche_id', id), 'Remplacement des sources');
+    await verifier(base.from('atlas_fiche_sources').insert(liste.map((x) => ({ fiche_id: id, numero: x.numero, nature: x.nature, ref: x.ref || null, libelle: x.libelle || null, extrait: x.extrait || null, date_source: x.date_source || null, etat: x.etat || 'confirmee' }))), 'Enregistrement des sources');
+  }
+  const connus = new Map((etat.glossaire || []).map((t) => [t.terme.toLowerCase(), t]));
+  let termes = 0;
+  for (const t of paquet.glossaire || []) {
+    const ligne = { terme: t.terme, definition: t.definition, domaine: t.domaine || null, synonymes: t.synonymes || [], source: t.source || null, fiche_slug: t.fiche_slug || null, maj_le: new Date().toISOString() };
+    const ancien = connus.get(t.terme.toLowerCase());
+    if (ancien) await verifier(base.from('atlas_glossaire').update(ligne).eq('id', ancien.id), 'Glossaire');
+    else await verifier(base.from('atlas_glossaire').insert(ligne), 'Glossaire');
+    termes++;
+  }
+  journal(`${creees} fiche${creees > 1 ? 's' : ''} créée${creees > 1 ? 's' : ''}, ${versions} mise${versions > 1 ? 's' : ''} à jour, ${(paquet.sources || []).length} sources, ${termes} termes.`);
+  etat.ficheCache = {};
+  await charger();
+  const garde = ($('#journal-paquet') || {}).innerHTML || '';
+  dessinerFond();
+  if ($('#journal-paquet')) $('#journal-paquet').innerHTML = garde;
 }
 async function chargerFiche(slug) {
   const [f] = await verifier(base.from('atlas_fiches').select('*').eq('slug', slug), 'Lecture de la fiche');
@@ -2864,6 +2908,9 @@ document.addEventListener('change', (evenement) => {
       if (r) { await verifier(base.from('atlas_recettes').update({ maj_le: new Date().toISOString(), ...(r.statut === 'preparation' ? { statut: 'en_cours' } : {}) }).eq('id', r.id), 'Recette'); if (r.statut === 'preparation') r.statut = 'en_cours'; }
       if (champ === 'statut') { etat.casOuvert = el.dataset.test; dessinerFond(); }
     });
+  } else if (el.id === 'paquet-connaissance') {
+    const fichier = el.files[0];
+    if (fichier) tenter(async () => importerPaquet(JSON.parse(await fichier.text())));
   } else if (el.id === 'fichier-registre') {
     const fichier = el.files[0];
     if (fichier) tenter(async () => {
