@@ -835,8 +835,8 @@ mark { background: color-mix(in srgb, var(--e5) 55%, transparent); color: inheri
 .k-point { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .k-point.a_verifier { background: var(--e5); box-shadow: 0 0 0 3px color-mix(in srgb, var(--e5) 25%, transparent); }
 .k-point.brouillon { border: 1.5px solid var(--encre-douce); }
-.k-ligne-fiche { grid-template-columns: minmax(12em, 21em) minmax(0, 1fr) 10px; }
-@media (max-width: 1100px) { .k-ligne-fiche { grid-template-columns: minmax(0, 1fr) 10px; } .k-ligne-fiche .k-resume { grid-column: 1; grid-row: 2; } .k-ligne-fiche .k-point { grid-column: 2; grid-row: 1; } }
+.k-ligne-fiche { grid-template-columns: minmax(12em, 21em) minmax(0, 1fr) auto 10px; }
+@media (max-width: 1100px) { .k-ligne-fiche { grid-template-columns: minmax(0, 1fr) auto 10px; } .k-ligne-fiche .k-resume { grid-column: 1 / -1; grid-row: 2; } }
 .vide.k-aucun { margin-top: 8px; }
 
 .k-recentes { margin-bottom: 28px; }
@@ -1068,3 +1068,15 @@ body.k-depot-actif .k-depot-voile { display: grid; }
 .k-format.f-fiche { --fc: #7a4b00; } .k-format.f-cas { --fc: #0d8577; }
 .k-infos .large { grid-column: span 2; }
 .k-infos .large input { width: 100%; font: inherit; font-size: 13.5px; }
+
+/* Filiales d'une fiche */
+.k-filiales { display: inline-flex; gap: 3px; flex-wrap: wrap; vertical-align: 1px; }
+.k-filiales i { font-style: normal; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 6px; color: var(--cf); background: color-mix(in srgb, var(--cf) 12%, var(--terre)); white-space: nowrap; }
+.k-filiales i.a-preciser { color: var(--encre-douce); background: none; border: 1px dashed var(--trait); font-weight: 600; }
+.k-carte-domaine a .k-filiales { margin-left: 6px; }
+.k-barre-droite { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.k-menu-filiales > summary { list-style: none; cursor: pointer; padding: 3px 4px; border-radius: 8px; }
+.k-menu-filiales > summary:hover { background: var(--creux); }
+.k-menu-filiales[open] > summary { background: var(--creux); }
+.k-menu-filiales .k-menu-corps { left: 0; right: auto; width: 250px; display: grid; gap: 4px; }
+.k-case { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--encre); padding: 3px 0; cursor: pointer; }

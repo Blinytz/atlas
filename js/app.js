@@ -1,11 +1,11 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=64';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=64';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=64';
-import { rendreMarkdown } from './markdown.js?v=64';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=64';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=64';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=65';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=65';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=65';
+import { rendreMarkdown } from './markdown.js?v=65';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=65';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=65';
 
-const VERSION = '64';
+const VERSION = '65';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -283,7 +283,7 @@ async function charger() {
     verifier(base.from('atlas_dernier_mot').select('ticket_cle,dernier'), 'Lecture des derniers commentaires').catch(() => []),
     toutLire('atlas_decisions', '*', 'date_decision,id').catch(() => []),
     toutLire('atlas_questions', '*', 'posee_le,id').catch(() => []),
-    toutLire('atlas_fiches', 'id,slug,titre,domaine,perimetre,chapeau,contenu,etat,sujets,version,verifiee_le,cree_le,maj_le', 'domaine,titre').catch(() => []),
+    toutLire('atlas_fiches', 'id,slug,titre,domaine,perimetre,filiales,chapeau,contenu,etat,sujets,version,verifiee_le,cree_le,maj_le', 'domaine,titre').catch(() => []),
     toutLire('atlas_glossaire', '*', 'terme').catch(() => []),
     toutLire('atlas_documents', '*', 'cree_le,id').catch(() => []),
     toutLire('atlas_cas_usage', '*', 'macro_process,process,code,libelle,id').catch(() => []),
@@ -901,6 +901,15 @@ const LIB_PERIMETRE = Object.fromEntries(PERIMETRES);
 const RANG_PERIMETRE = Object.fromEntries(PERIMETRES.map(([k], i) => [k, i]));
 function lireLocal(cle) { try { return localStorage.getItem(cle); } catch (e) { return null; } }
 function ecrireLocal(cle, v) { try { localStorage.setItem(cle, v); } catch (e) { /* préférence perdue au rechargement, sans gravité */ } }
+const FILIALES_K = ['Sider', 'Bricodeal', 'MPS', 'Lumergy', 'Cazabox', 'Domotelec', 'Youpalo', 'Groupe'];
+const COULEUR_FILIALE_K = { Sider: 'var(--f-sider)', Bricodeal: 'var(--f-bricodeal)', MPS: 'var(--f-mps)', Lumergy: 'var(--f-mps)', Groupe: 'var(--f-qerys)' };
+/** Filiales pour lesquelles une fiche est vraie. Sans filiale renseignée, la fiche le dit. */
+function etiquettesFiliales(liste) {
+  const l = (liste || []).filter(Boolean);
+  return `<span class="k-filiales">${l.length ? l.map((f) => `<i style="--cf:${COULEUR_FILIALE_K[f] || 'var(--f-aucune)'}">${n(f)}</i>`).join('') : '<i class="a-preciser">Filiale à préciser</i>'}</span>`;
+}
+function vueFiliale() { return etat.vueFiliale || lireLocal('atlas-filiale-k') || 'toutes'; }
+function dansFiliale(f) { const v = vueFiliale(); const l = f.filiales || []; return v === 'toutes' || l.includes(v) || l.includes('Groupe') || (v === 'MPS' && l.includes('Lumergy')) || (v === 'Lumergy' && l.includes('MPS')); }
 function classePer(x) { return x.perimetre ? `p-${perimetreDe(x)}` : ''; }
 function vuePerimetre() { return etat.vuePerimetre || lireLocal('atlas-perimetre') || 'mien'; }
 function perimetreDe(x) { return x.perimetre && LIB_PERIMETRE[x.perimetre] ? x.perimetre : 'autre'; }
@@ -920,12 +929,13 @@ function trierK(liste, titre, date) {
   return liste.slice().sort((a, b) => (t === 'recent' ? String(date(b) || '').localeCompare(String(date(a) || '')) || alpha(a, b) : t === 'alpha' ? alpha(a, b) : (RANG_PERIMETRE[perimetreDe(a)] - RANG_PERIMETRE[perimetreDe(b)]) || alpha(a, b)));
 }
 /** Choix du périmètre affiché (avec les nombres) et du tri, en tête des listes. */
-function barrePerimetre(items, { tri = true } = {}) {
+function barrePerimetre(items, { tri = true, filiale = false } = {}) {
   const v = vuePerimetre();
   const compte = (p) => items.filter((x) => perimetreDe(x) === p).length;
   const puce = (val, lib, c) => `<button class="k-per-choix ${v === val ? 'ici' : ''} ${LIB_PERIMETRE[val] ? `p-${val}` : ''}" data-action="k-perimetre" data-valeur="${val}">${lib}<small>${c}</small></button>`;
   return `<div class="k-barre"><div class="k-per-choix-groupe" role="group" aria-label="Périmètre">${puce('mien', 'Mon périmètre', items.filter((x) => !x.perimetre || perimetreDe(x) !== 'autre').length)}${PERIMETRES.filter(([k]) => compte(k)).map(([k, l]) => puce(k, l, compte(k))).join('')}${puce('tout', 'Tout', items.length)}</div>
-    ${tri ? `<label class="k-tri">Trier<select id="tri-k">${[['pertinence', 'Par périmètre'], ['recent', 'Plus récents'], ['alpha', 'De A à Z']].map(([k, l]) => `<option value="${k}" ${triK() === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}</div>`;
+    <div class="k-barre-droite">${filiale ? `<label class="k-tri">Filiale<select id="filiale-k"><option value="toutes">Toutes</option>${FILIALES_K.filter((f) => f !== 'Groupe').map((f) => `<option ${vueFiliale() === f ? 'selected' : ''}>${f}</option>`).join('')}</select></label>` : ''}
+    ${tri ? `<label class="k-tri">Trier<select id="tri-k">${[['pertinence', 'Par périmètre'], ['recent', 'Plus récents'], ['alpha', 'De A à Z']].map(([k, l]) => `<option value="${k}" ${triK() === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}</div></div>`;
 }
 /** Sélecteur de périmètre d'un élément, pour le reclasser en un clic. */
 function choixPerimetre(table, id, valeur) {
@@ -962,7 +972,7 @@ function blocConnaissanceLiee(d) {
 }
 function vueEncyclopedie() {
   const toutes = etat.fiches || [];
-  const fiches = toutes.filter(dansPerimetre);
+  const fiches = toutes.filter(dansPerimetre).filter(dansFiliale);
   const domaines = [...new Set(fiches.map((f) => f.domaine))].sort((a, b) => a.localeCompare(b, 'fr'));
   const aRelire = fiches.filter((f) => f.etat !== 'validee');
   const choix = etat.filtreDomaine && (etat.filtreDomaine === 'relire' || domaines.includes(etat.filtreDomaine)) ? etat.filtreDomaine : 'tous';
@@ -970,20 +980,20 @@ function vueEncyclopedie() {
   const ordonner = (l) => trierK(l, (f) => f.titre, (f) => f.maj_le);
   const nouveautes = [...toutes.filter((f) => String(f.maj_le || '') > String(vuLe())).map((f) => ({ type: 'fiche', x: f, date: f.maj_le })), ...(etat.documents || []).filter((d) => d.statut === 'actif' && String(d.cree_le || '') > String(vuLe())).map((d) => ({ type: 'doc', x: d, date: d.cree_le }))].sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const aRevoir = toutes.filter((f) => demandesBougees(f).length);
-  const ligne = (f) => `<a class="k-ligne k-ligne-fiche ${classePer(f)}" href="#fiche/${n(f.slug)}" data-texte="${n(`${f.titre} ${f.chapeau || ''} ${f.domaine}`.toLowerCase())}"><span class="k-nom">${n(f.titre)}${marqueNouveau(f.maj_le, f.cree_le)}</span><span class="k-resume">${n(texteBrut(f.chapeau || '', 160))}</span>${pointEtat(f.etat)}</a>`;
+  const ligne = (f) => `<a class="k-ligne k-ligne-fiche ${classePer(f)}" href="#fiche/${n(f.slug)}" data-texte="${n(`${f.titre} ${f.chapeau || ''} ${f.domaine}`.toLowerCase())}"><span class="k-nom">${n(f.titre)}${marqueNouveau(f.maj_le, f.cree_le)}</span><span class="k-resume">${n(texteBrut(f.chapeau || '', 160))}</span>${etiquettesFiliales(f.filiales)}${pointEtat(f.etat)}</a>`;
   // Domaines rangés par périmètre dominant, puis par nom
   const rangDomaine = (d) => Math.min(...fiches.filter((f) => f.domaine === d).map((f) => RANG_PERIMETRE[perimetreDe(f)]));
   const domainesTries = domaines.slice().sort((a, b) => rangDomaine(a) - rangDomaine(b) || a.localeCompare(b, 'fr'));
   const carte = (d) => {
     const l = ordonner(fiches.filter((f) => f.domaine === d));
     const p = perimetreDe(l.slice().sort((a, b) => RANG_PERIMETRE[perimetreDe(a)] - RANG_PERIMETRE[perimetreDe(b)])[0]);
-    return `<article class="k-carte-domaine p-${p}"><header><h2>${n(d)}</h2><small>${l.length} fiche${l.length > 1 ? 's' : ''}</small></header>${l.slice(0, 4).map((f) => `<a href="#fiche/${n(f.slug)}">${n(f.titre)}${marqueNouveau(f.maj_le, f.cree_le)}</a>`).join('')}${l.length > 4 ? `<button class="lien-bouton" data-action="k-domaine" data-domaine="${n(d)}">Voir les ${l.length} fiches</button>` : ''}</article>`;
+    return `<article class="k-carte-domaine p-${p}"><header><h2>${n(d)}</h2><small>${l.length} fiche${l.length > 1 ? 's' : ''}</small></header>${l.slice(0, 4).map((f) => `<a href="#fiche/${n(f.slug)}">${n(f.titre)}${marqueNouveau(f.maj_le, f.cree_le)}${etiquettesFiliales(f.filiales)}</a>`).join('')}${l.length > 4 ? `<button class="lien-bouton" data-action="k-domaine" data-domaine="${n(d)}">Voir les ${l.length} fiches</button>` : ''}</article>`;
   };
   const nouvelle = `<form class="k-form" data-form="fiche-nouvelle"><label>Titre<input type="text" name="titre" placeholder="Promotions chez Sider" required autocomplete="off"></label><label>Domaine<input type="text" name="domaine" list="liste-domaines" required autocomplete="off"></label><datalist id="liste-domaines">${[...new Set(toutes.map((f) => f.domaine))].map((d) => `<option value="${n(d)}">`).join('')}</datalist><button class="bouton" type="submit">Créer la fiche</button></form>`;
   const paquet = `<p class="doux petit">Fichier préparé par Claude. Une fiche qui existe déjà reçoit une nouvelle version.</p><label class="bouton second k-fichier"><input type="file" id="paquet-connaissance" accept=".json">Choisir le fichier</label><div id="journal-paquet" class="journal-docs" aria-live="polite"></div>`;
   const listeGroupee = (l) => [...new Set(l.map((f) => f.domaine))].sort((a, b) => rangDomaine(a) - rangDomaine(b) || a.localeCompare(b, 'fr')).map((g) => `<section class="k-groupe"><h2 class="k-groupe-titre">${n(g)} <small>${l.filter((f) => f.domaine === g).length}</small></h2><div class="k-liste">${ordonner(l.filter((f) => f.domaine === g)).map(ligne).join('')}</div></section>`).join('');
   return `${enteteK('Encyclopédie', [`<b>${fiches.length}</b> fiche${fiches.length > 1 ? 's' : ''} dans ce périmètre`, aRelire.length ? `<b class="k-a-relire">${aRelire.length}</b> à relire` : ''], { recherche: { id: 'filtre-fiches', texte: 'Chercher une fiche' }, actions: `${menuK('Importer', paquet)}${menuK('Nouvelle fiche', nouvelle, { principal: true })}` })}
-    ${barrePerimetre(toutes)}
+    ${barrePerimetre(toutes.filter(dansFiliale), { filiale: true })}
     <div class="k-cadre">
       <nav class="k-rail" aria-label="Domaines">
         ${entreeRail('Vue d\'ensemble', '', choix === 'tous', 'data-action="k-domaine" data-domaine="tous"')}
@@ -1096,7 +1106,7 @@ function vueFiche() {
   return `<header class="k-fiche-tete">
       <nav class="k-fil"><a href="#encyclopedie">Encyclopédie</a><span>/</span><a href="#encyclopedie" data-action="k-domaine" data-domaine="${n(f.domaine)}">${n(f.domaine)}</a></nav>
       <div class="k-fiche-ligne"><div><h1>${n(f.titre)}</h1>${f.chapeau ? `<p class="k-chapeau">${n(f.chapeau)}</p>` : ''}
-        <p class="k-meta"><span class="k-classement">${choixPerimetre('atlas_fiches', f.id, (etat.fiches.find((x) => x.id === f.id) || f).perimetre)}<input type="text" class="k-input-domaine" list="liste-domaines-fiche" value="${n(f.domaine)}" data-k-classer="atlas_fiches" data-id="${f.id}" data-champ="domaine" aria-label="Domaine"><datalist id="liste-domaines-fiche">${[...new Set((etat.fiches || []).map((x) => x.domaine))].map((d) => `<option value="${n(d)}">`).join('')}</datalist></span><span>Version ${f.version}</span><span>mise à jour ${n(ilYA(f.maj_le))}</span>${f.verifiee_le ? `<span>vérifiée le ${n(jourCourt(f.verifiee_le))}</span>` : ''}<span>${sources.length} source${sources.length > 1 ? 's' : ''}</span></p></div>
+        <div class="k-meta"><span class="k-classement">${choixPerimetre('atlas_fiches', f.id, (etat.fiches.find((x) => x.id === f.id) || f).perimetre)}<input type="text" class="k-input-domaine" list="liste-domaines-fiche" value="${n(f.domaine)}" data-k-classer="atlas_fiches" data-id="${f.id}" data-champ="domaine" aria-label="Domaine"><datalist id="liste-domaines-fiche">${[...new Set((etat.fiches || []).map((x) => x.domaine))].map((d) => `<option value="${n(d)}">`).join('')}</datalist></span><details class="k-menu k-menu-filiales"><summary>${etiquettesFiliales(resume.filiales)}</summary><div class="k-menu-corps"><p class="doux petit">Pour quelles filiales cette fiche est-elle vraie ?</p>${FILIALES_K.map((x) => `<label class="k-case"><input type="checkbox" data-k-filiale="${f.id}" value="${x}" ${(resume.filiales || []).includes(x) ? 'checked' : ''}>${x}</label>`).join('')}</div></details><span>Version ${f.version}</span><span>mise à jour ${n(ilYA(f.maj_le))}</span>${f.verifiee_le ? `<span>vérifiée le ${n(jourCourt(f.verifiee_le))}</span>` : ''}<span>${sources.length} source${sources.length > 1 ? 's' : ''}</span></div></div>
         <div class="k-fiche-actions"><div class="k-segments etat-${n(f.etat)}" role="radiogroup" aria-label="État de la fiche">${etats}</div><button class="bouton second" data-action="fiche-modifier" data-slug="${n(slug)}">Modifier</button></div></div>
     </header>
     ${bougees.length ? `<p class="k-avis">${bougees.map((d) => puceNumevo(d, true)).join(' ')} a bougé depuis la dernière mise à jour de cette fiche. Je la reprends à la prochaine routine.</p>` : ''}
@@ -3107,6 +3117,19 @@ document.addEventListener('submit', (evenement) => {
 
 document.addEventListener('change', (evenement) => {
   const el = evenement.target;
+  if (el.id === 'filiale-k') { etat.vueFiliale = el.value; ecrireLocal('atlas-filiale-k', el.value); dessinerFond(); return; }
+  if (el.dataset.kFiliale) {
+    const f = (etat.fiches || []).find((x) => x.id === el.dataset.kFiliale);
+    if (!f) return;
+    const liste = [...document.querySelectorAll(`[data-k-filiale="${f.id}"]:checked`)].map((c) => c.value);
+    tenter(async () => {
+      await verifier(base.from('atlas_fiches').update({ filiales: liste }).eq('id', f.id), 'Filiales');
+      f.filiales = liste;
+      const sommaire = document.querySelector('.k-menu-filiales summary');
+      if (sommaire) sommaire.innerHTML = etiquettesFiliales(liste);
+    });
+    return;
+  }
   if (el.id === 'tri-k') { etat.triK = el.value; ecrireLocal('atlas-tri-k', el.value); dessinerFond(); return; }
   if (el.dataset.kCasSujets) {
     const ids = lireNumevos(el.value).map((d) => d.id);
