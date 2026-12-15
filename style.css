@@ -525,3 +525,35 @@ label.case { display: flex; align-items: center; gap: 6px; }
 .edition-tache input { flex: 1 1 10em; min-width: 0; font: inherit; padding: 6px 10px; border-radius: 10px; border: 2px solid var(--encre); background: var(--terre); color: inherit; }
 .titre-prevus { font-size: 12.5px; font-weight: 600; color: var(--encre-douce); margin: 12px 0 6px; }
 .attente.prevue { background: transparent; border: 1.5px dashed color-mix(in srgb, var(--encre) 22%, transparent); }
+
+/* Bandeau import / routine */
+.bandeau-import { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; font-size: 13px; color: var(--encre-douce); margin: -6px 0 16px; }
+.bandeau-import .pousse { margin-left: auto; }
+.bandeau-import.a-lancer b { color: var(--retard); font-weight: 700; }
+
+/* Sans nouvelles au métier */
+.silences { display: grid; gap: 4px; max-height: 320px; overflow: auto; }
+.silence { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 12px; cursor: pointer; font-size: 13.5px; }
+.silence:hover, .silence:focus-visible { background: var(--creux); }
+.silence span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.silence time { font-size: 12.5px; color: var(--encre-douce); white-space: nowrap; }
+
+/* Attente cumulée */
+.cumul { margin-bottom: 18px; display: grid; gap: 6px; }
+.cumul h2 { margin-bottom: 6px; }
+.barre { display: grid; grid-template-columns: 9em minmax(0, 1fr) 9.5em; gap: 12px; align-items: center; color: inherit; text-decoration: none; padding: 3px 6px; border-radius: 10px; font-size: 13.5px; }
+.barre:hover { background: var(--creux); }
+.barre .piste { height: 10px; border-radius: 6px; background: var(--creux); overflow: hidden; }
+.barre .piste i { display: block; height: 100%; border-radius: 6px; background: var(--e5); }
+.barre .val { font-size: 12.5px; color: var(--encre-douce); text-align: right; white-space: nowrap; }
+
+/* Fiche interlocuteur */
+.pile { display: grid; gap: 10px; }
+.sujet-fiche { display: grid; gap: 6px; padding: 12px 14px; }
+.sujet-fiche p { margin: 0; font-size: 14px; }
+.tete-sujet { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tete-sujet b { font-weight: 600; flex: 1 1 12em; }
+.tete-sujet time { font-size: 12.5px; color: var(--encre-douce); }
+.tete-sujet time.due { color: var(--retard); font-weight: 600; }
+.sujet-fiche .etiq { display: inline-block; font-size: 12px; font-weight: 600; color: var(--encre-douce); margin-right: 8px; }
+.panneau-tete .gros .avatar { width: 40px; height: 40px; }

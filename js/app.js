@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=51';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=51';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=51';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=51';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=52';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=52';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=52';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=52';
 
-const VERSION = '51';
+const VERSION = '52';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -18,7 +18,7 @@ const etat = {
   annuler: null, noteASupprimer: null, noteEnEdition: null, vues: {}, vuesDepuis: 0, anneau: null, vientDeCocher: null, origine: null, recap: null,
 };
 
-const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj,action_faite_le,attendu,relance,criticite_proposee,criticite_motif,regul_faite_le,regul_ignore';
+const COLONNES_TICKET = 'cle,projet,resume,type,etat_jira,etape_deduite,responsable,rapporteur,priorite,criticite,echeance,cree_le,maj_jira,resolu_le,origine,filiales,etiquettes,composants,themes,main_chez,main_depuis,action_type,action_destinataire,action_objet,action_message,action_maj,action_faite_le,attendu,relance,criticite_proposee,criticite_motif,regul_faite_le,regul_ignore,attente_depuis';
 const NATURES = { projet: 'Projet', immersion: 'Immersion' };
 const FAMILLES = { filiale: 'Filiale', outil: 'Outil', etiquette: 'Étiquette' };
 
@@ -143,6 +143,39 @@ function attenteDemande(d) {
   return { ...main, jours, due: jours >= seuilRelance() };
 }
 
+/** Depuis quand la personne a la main, relances comprises : une relance ne remet pas ce compteur à zéro. */
+function attenteCumulee(d) {
+  const porteurs = [d.numevo, ...d.amoa].filter((t) => t && t.main_chez);
+  if (!porteurs.length) return 0;
+  porteurs.sort((a, b) => String(b.main_depuis || '').localeCompare(String(a.main_depuis || '')));
+  return joursOuvres(porteurs[0].attente_depuis || porteurs[0].main_depuis);
+}
+const seuilMetier = () => Math.max(1, Number(etat.reglages.metier_jours) || 20);
+/** Dernière fois que le métier a eu de mes nouvelles : mon dernier commentaire dans le NUMEVO, ou un avancement marqué Envoyé. */
+function silenceMetier(d) {
+  const dates = [(etat.dernierMot || new Map()).get(d.cle), d.sujet.metier_envoye_le].filter(Boolean).sort();
+  const depuis = dates.pop() || null;
+  return { depuis, jours: joursOuvres(depuis || (d.numevo && d.numevo.cree_le)), jamais: !depuis };
+}
+function sansNouvelles() {
+  return etat.demandes.filter((d) => !d.finie && !estGelee(d) && d.numevo)
+    .map((d) => ({ d, ...silenceMetier(d) }))
+    .filter((x) => x.jours >= seuilMetier())
+    .sort((a, b) => b.jours - a.jours);
+}
+/** Dernière routine : la plus récente entre l'historique « Ça a bougé » et les résumés rafraîchis. */
+function derniereRoutine() {
+  const dates = [etat.routines[0] && etat.routines[0].date, ...etat.sujets.map((x) => x.synthese_maj)].filter(Boolean);
+  return dates.sort((a, b) => Date.parse(a) - Date.parse(b)).pop() || null;
+}
+function bandeauImport() {
+  const imp = etat.dernierImport;
+  const rout = derniereRoutine();
+  const quand = (x) => (x ? new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(x)) : 'jamais');
+  const aLancer = imp && (!rout || Date.parse(imp) > Date.parse(rout) + 60000);
+  return `<div class="bandeau-import ${aLancer ? 'a-lancer' : ''}"><span>Dernier import ${n(quand(imp))}</span><span>Dernière routine ${n(quand(rout))}</span>${aLancer ? '<b>Routine à lancer</b>' : ''}<a class="pousse" href="#import">Importer</a></div>`;
+}
+
 /** Qui a la main sur une demande : la plus récente indication portée par le NUMEVO ou ses AMOA. */
 function mainDemande(d) {
   const porteurs = [d.numevo, ...d.amoa].filter((t) => t && t.main_chez);
@@ -235,7 +268,7 @@ async function ouvrirApplication() {
 
 async function charger() {
   const depuis = new Date(Date.now() - 10 * 86400000).toISOString();
-  const [reglages, tickets, sujets, liaisons, taches, recents, personnesConnues, derniersImports, lignesRoutine] = await Promise.all([
+  const [reglages, tickets, sujets, liaisons, taches, recents, personnesConnues, derniersImports, lignesRoutine, derniersMots] = await Promise.all([
     verifier(base.from('atlas_reglages').select('cle,valeur'), 'Lecture des réglages'),
     toutLire('atlas_tickets', COLONNES_TICKET, 'cle'),
     toutLire('atlas_sujets', '*', 'cree_le,id'),
@@ -245,7 +278,9 @@ async function charger() {
     verifier(base.from('atlas_personnes').select('identifiant,nom'), 'Lecture des personnes'),
     verifier(base.from('atlas_imports').select('date_import').order('date_import', { ascending: false }).limit(2), 'Lecture du dernier import'),
     verifier(base.from('atlas_messages').select('id,date_msg,texte,sujet_id,ticket_cle').eq('type', 'routine').order('date_msg', { ascending: false }).limit(600), 'Lecture des routines'),
+    verifier(base.from('atlas_dernier_mot').select('ticket_cle,dernier'), 'Lecture des derniers commentaires').catch(() => []),
   ]);
+  etat.dernierMot = new Map(derniersMots.map((x) => [x.ticket_cle, x.dernier]));
   // Une routine = toutes les lignes écrites au même instant
   etat.routines = [];
   for (const l of lignesRoutine) {
@@ -656,7 +691,9 @@ function vueAujourdhui() {
   const engages = etat.taches.filter((t) => t.contrat && t.jour_prevu >= semaine[0] && t.jour_prevu <= jour);
   const engagesTenus = engages.filter((t) => t.statut === 'fait').length;
 
+  const silences = sansNouvelles();
   return `${entete(dateLongue.charAt(0).toUpperCase() + dateLongue.slice(1), sousTitre, anneau)}
+    ${bandeauImport()}
     <div class="contrat">${slots}</div>
     ${blocReprises}
     <div class="deux-colonnes">
@@ -680,6 +717,8 @@ function vueAujourdhui() {
           <ul>${r.retards.length ? `<li><b>${r.retards.length}</b>échéance${r.retards.length > 1 ? 's' : ''} dépassée${r.retards.length > 1 ? 's' : ''}</li>` : ''}${r.sansCriticite.length ? `<li><b>${r.sansCriticite.length}</b>criticité${r.sansCriticite.length > 1 ? 's' : ''} à donner</li>` : ''}${r.sansAction.length ? `<li><b>${r.sansAction.length}</b>demande${r.sansAction.length > 1 ? 's' : ''} sans prochaine action</li>` : ''}${r.statuts.length ? `<li><b>${r.statuts.length}</b>statut${r.statuts.length > 1 ? 's' : ''} Jira à corriger</li>` : ''}</ul>
           <a class="bouton" href="#tickets/regul">Voir la liste</a></section>` : ''}
         ${((prets) => (prets.length ? `<section class="carte bloc"><h2>Avancements à envoyer</h2><div class="puces-pretes">${prets.map((d) => puceNumevo(d, true)).join('')}</div></section>` : ''))(etat.demandes.filter((d) => d.sujet.avancement_metier && !d.finie).sort((a, b) => Number(b.cle.split('-')[1]) - Number(a.cle.split('-')[1])))}
+        ${silences.length ? `<section class="carte bloc"><h2>Sans nouvelles au métier</h2>
+          <div class="silences">${silences.map(({ d, jours, jamais }) => `<div class="silence" data-aller="demande/${n(d.cle)}" tabindex="0">${puceNumevo(d)}<span>${n(d.titre)}</span><time>${jamais ? 'jamais' : `${Math.round(jours / 5)} sem.`}</time></div>`).join('')}</div></section>` : ''}
         <section class="carte bloc"><h2>Cette semaine</h2>
           <div class="semaine">${parJour.map((v) => `<i class="${v ? '' : 'vide'}" style="height:${Math.max(8, Math.round((v / max) * 100))}%"></i>`).join('')}</div>
           <small>${totalSemaine} tâche${totalSemaine > 1 ? 's' : ''} bouclée${totalSemaine > 1 ? 's' : ''} depuis lundi.${engages.length ? ` Engagements tenus : ${engagesTenus} sur ${engages.length}.` : ''}</small></section>
@@ -823,10 +862,12 @@ function interlocuteurs() {
     }
   }
   const noms = new Set([...parNom.keys(), ...prevus.keys()]);
+  const direct = (x) => x.direct;
   return [...noms].map((nom) => {
     const sujets = (parNom.get(nom) || []).sort((a, b) => b.attente.jours - a.attente.jours);
     const aVenir = (prevus.get(nom) || []).sort((a, b) => String(a.tache.echeance || '9').localeCompare(String(b.tache.echeance || '9')));
-    return { nom, sujets, prevus: aVenir, due: sujets.some((x) => x.attente.due) };
+    const cumul = sujets.reduce((t, x) => t + (direct(x) ? attenteCumulee(x.d) : 0), 0);
+    return { nom, sujets, prevus: aVenir, cumul, due: sujets.some((x) => x.attente.due) };
   }).sort((a, b) => b.due - a.due || b.sujets.length - a.sujets.length || b.prevus.length - a.prevus.length || a.nom.localeCompare(b.nom, 'fr'));
 }
 /** Ajoute le titre du ticket entre parenthèses après la première mention de sa clé. */
@@ -860,7 +901,7 @@ function vueInterlocuteurs() {
   const seuil = seuilRelance();
   const reglage = `<label class="reglage">Relancer après <input type="number" min="1" max="60" value="${seuil}" data-reglage="relance_jours" aria-label="Délai de relance en jours ouvrés"> jours ouvrés</label>`;
   const cartes = liste.map(({ nom, sujets, prevus, due }) => `<article class="carte interlocuteur ${due ? 'due' : ''}">
-      <div class="tete">${avatar(nom)}<h3>${n(nom)}</h3><span>${sujets.length ? `${sujets.length} en attente` : ''}${sujets.length && prevus.length ? ', ' : ''}${prevus.length ? `${prevus.length} prévu${prevus.length > 1 ? 's' : ''}` : ''}</span>${due ? '<span class="tampon relance">À relancer</span>' : ''}</div>
+      <div class="tete">${avatar(nom)}<h3>${n(nom)}</h3><span>${sujets.length ? `${sujets.length} en attente` : ''}${sujets.length && prevus.length ? ', ' : ''}${prevus.length ? `${prevus.length} prévu${prevus.length > 1 ? 's' : ''}` : ''}</span>${due ? '<span class="tampon relance">À relancer</span>' : ''}<a class="bouton second petit pousse" href="#personne/${encodeURIComponent(nom)}">Fiche</a></div>
       ${sujets.length ? `<div class="sujets">${sujets.map(({ d, attente, porteur, direct }) => `<div class="attente ${attente.due ? 'due' : ''}" data-aller="demande/${n(d.cle)}" tabindex="0">
         ${puceNumevo(d)}<span class="quoi"><b>${n(d.titre)}</b><small>${n((porteur && (porteur.attendu || porteur.action_objet)) || '')}${direct ? '' : ` (côté ${n(attente.qui)})`}</small></span>
         <time class="${attente.due ? 'retard' : ''}">${attente.jours} j ouvrés</time>${lienJira(d.cle)}</div>`).join('')}</div>` : ''}
@@ -870,8 +911,32 @@ function vueInterlocuteurs() {
       ${sujets.length ? `<details><summary>Message de relance</summary><div class="message">${n(messageRelance(nom, sujets))}</div></details>
       <div class="boutons"><button class="bouton" data-action="copier-relance" data-nom="${n(nom)}">Copier la relance</button><button class="bouton second" data-action="relance-faite" data-nom="${n(nom)}">Relance faite</button></div>` : ''}
     </article>`).join('');
+  const avecCumul = liste.filter((x) => x.cumul > 0).sort((a, b) => b.cumul - a.cumul);
+  const plus = Math.max(1, ...avecCumul.map((x) => x.cumul));
+  const barres = avecCumul.length ? `<section class="carte bloc cumul"><h2>Attente cumulée</h2>
+      ${avecCumul.map((x) => `<a class="barre" href="#personne/${encodeURIComponent(x.nom)}"><span class="qui">${n(x.nom)}</span><span class="piste"><i style="width:${Math.max(3, Math.round((x.cumul / plus) * 100))}%"></i></span><span class="val">${x.cumul} j sur ${x.sujets.filter((s) => s.direct).length} sujet${x.sujets.filter((s) => s.direct).length > 1 ? 's' : ''}</span></a>`).join('')}</section>` : '';
   return `${entete('Interlocuteurs', '', reglage)}
+    ${barres}
     <section class="pile-large">${cartes || '<p class="vide">Tu n\'attends personne en ce moment.</p>'}</section>`;
+}
+
+/** Fiche d'un interlocuteur, à garder ouverte pendant un point : chaque sujet, son contexte et la question à lui poser. */
+function panneauPersonne(nom) {
+  const x = interlocuteurs().find((i) => i.nom === nom);
+  if (!x) { ouvrirPanneau(`<p class="doux">Plus rien en attente chez ${n(nom)}.</p><button class="bouton second" data-action="fermer">Fermer</button>`); return; }
+  const bloc = ({ d, attente, porteur, direct }) => {
+    const question = (porteur && (porteur.relance || porteur.attendu)) || '';
+    return `<article class="carte sujet-fiche">
+      <div class="tete-sujet">${puceNumevo(d, true)}<b>${n(d.titre)}</b><time class="${attente.due ? 'due' : ''}">${((total) => (direct && total > attente.jours ? `${total} j ouvrés d'attente (${attente.jours} depuis la dernière relance)` : `${attente.jours} j ouvrés`))(attenteCumulee(d))}${direct ? '' : ` (côté ${n(attente.qui)})`}</time></div>
+      ${d.sujet.contexte_court ? `<p class="doux">${n(d.sujet.contexte_court)}</p>` : ''}
+      ${porteur && porteur.attendu ? `<p><span class="etiq">Attendu</span>${n(porteur.attendu)}</p>` : ''}
+      ${question && question !== (porteur && porteur.attendu) ? `<p><span class="etiq">Question</span>${n(question)}</p>` : ''}
+    </article>`;
+  };
+  ouvrirPanneau(`
+    <div class="panneau-tete"><div class="gros">${avatar(nom)}<h2>${n(nom)}</h2></div><button class="bouton second" data-action="fermer">Fermer</button></div>
+    ${x.sujets.length ? `<div class="section"><h3>En attente <small>${x.sujets.length}</small></h3><div class="pile">${x.sujets.map(bloc).join('')}</div></div>` : ''}
+    ${x.prevus.length ? `<div class="section"><h3>Prévu <small>${x.prevus.length}</small></h3><div class="pile">${x.prevus.map(({ d, tache }) => `<article class="carte sujet-fiche"><div class="tete-sujet">${puceNumevo(d, true)}<b>${n(d.titre)}</b><time>${tache.echeance ? n(jourCourt(tache.echeance)) : ''}</time></div><p>${n(tache.titre)}</p>${d.sujet.contexte_court ? `<p class="doux">${n(d.sujet.contexte_court)}</p>` : ''}</article>`).join('')}</div></div>` : ''}`);
 }
 
 // ---------- Vues Projets et Hors tickets ----------
@@ -1200,7 +1265,7 @@ function fermerPanneau() {
   if ($('#panneau').hidden) return;
   $('#panneau').hidden = true;
   $('#voile').hidden = true;
-  if (/^#(demande|ticket|projet)\//.test(location.hash)) history.replaceState(null, '', etat.fond);
+  if (/^#(demande|ticket|projet|personne)\//.test(location.hash)) history.replaceState(null, '', etat.fond);
 }
 function ouvrirPanneau(html) {
   const p = $('#panneau');
@@ -1677,15 +1742,17 @@ function redessiner() {
   dessinerFond();
   if (location.hash.startsWith('#demande/')) panneauDemande(decodeURIComponent(location.hash.slice(9)));
   else if (location.hash.startsWith('#projet/')) panneauProjet(decodeURIComponent(location.hash.slice(8)));
+  else if (location.hash.startsWith('#personne/')) panneauPersonne(decodeURIComponent(location.hash.slice(10)));
 }
 
 function router() {
   if ($('#application').hidden) return;
   const hash = location.hash || '#aujourdhui';
-  const m = hash.match(/^#(demande|ticket|projet)\/(.+)$/);
+  const m = hash.match(/^#(demande|ticket|projet|personne)\/(.+)$/);
   if (m) {
     if (!$('#vue').innerHTML) dessinerFond();
     const cle = decodeURIComponent(m[2]);
+    if (m[1] === 'personne') { panneauPersonne(cle); return; }
     if ($('#panneau').hidden) ouvrirPanneau('<p class="doux">Chargement…</p>');
     // Un ticket qui est la racine d'une demande, ou l'un de ses AMOA, s'ouvre sur la fiche complète de la demande (résumé, tâches, notes)
     const demande = m[1] === 'ticket' ? etat.demandeDuTicket.get(cle) : null;
@@ -1816,7 +1883,8 @@ document.addEventListener('click', (evenement) => {
         const d = etat.demandes.find((x) => x.id === action.dataset.sujet);
         if (!d) return;
         const avant = { avancement_metier: d.sujet.avancement_metier, avancement_metier_maj: d.sujet.avancement_metier_maj || null };
-        await majSujet(d.id, { avancement_metier: null });
+        avant.metier_envoye_le = d.sujet.metier_envoye_le || null;
+        await majSujet(d.id, { avancement_metier: null, metier_envoye_le: new Date().toISOString() });
         bulle('Avancement retiré', false, () => majSujet(d.id, avant));
       },
       'sauvegarde-telecharger': async () => {
