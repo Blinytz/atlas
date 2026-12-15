@@ -1,6 +1,6 @@
 // Rendu Markdown réduit pour les fiches de l'encyclopédie : titres, paragraphes, listes, tableaux,
 // citations, gras, italique, code, liens, renvois aux sources [^n] et liens vers d'autres fiches [[slug]].
-import { neutraliser as n } from './texte.js?v=65';
+import { neutraliser as n } from './texte.js?v=66';
 
 function enLigne(texte) {
   return n(texte)
@@ -32,13 +32,21 @@ export function rendreMarkdown(source) {
     }
     if (/^\s*[-*]\s+/.test(l) || /^\s*\d+[.)]\s+/.test(l)) {
       const ordonnee = /^\s*\d+[.)]\s+/.test(l);
+      // Un niveau d'imbrication : une puce indentée d'au moins deux espaces sous un élément devient une sous-liste.
       const items = [];
       while (i < lignes.length && (/^\s*[-*]\s+/.test(lignes[i]) || /^\s*\d+[.)]\s+/.test(lignes[i]) || (/^\s{2,}\S/.test(lignes[i]) && items.length))) {
-        const m = lignes[i].match(/^\s*(?:[-*]|\d+[.)])\s+(.*)$/);
-        if (m) items.push(m[1]); else items[items.length - 1] += ` ${lignes[i].trim()}`;
+        const m = lignes[i].match(/^(\s*)(?:[-*]|\d+[.)])\s+(.*)$/);
+        if (m && m[1].length >= 2 && items.length) items[items.length - 1].sous.push(m[2]);
+        else if (m) items.push({ texte: m[2], sous: [] });
+        else {
+          const dernier = items[items.length - 1];
+          if (dernier.sous.length) dernier.sous[dernier.sous.length - 1] += ` ${lignes[i].trim()}`;
+          else dernier.texte += ` ${lignes[i].trim()}`;
+        }
         i++;
       }
-      html.push(`<${ordonnee ? 'ol' : 'ul'}>${items.map((x) => `<li>${enLigne(x)}</li>`).join('')}</${ordonnee ? 'ol' : 'ul'}>`);
+      const balise = ordonnee ? 'ol' : 'ul';
+      html.push(`<${balise}>${items.map((x) => `<li>${enLigne(x.texte)}${x.sous.length ? `<ul>${x.sous.map((s) => `<li>${enLigne(s)}</li>`).join('')}</ul>` : ''}</li>`).join('')}</${balise}>`);
       continue;
     }
     if (/^>\s?/.test(l)) {
