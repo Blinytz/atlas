@@ -66,10 +66,10 @@ input[type="text"], input[type="email"], input[type="password"], input[type="sea
 .logo { display: flex; align-items: center; gap: 9px; font: 800 23px/1 "Outfit"; text-decoration: none; }
 .logo svg { width: 28px; height: 28px; }
 .onglets { display: flex; gap: 4px; background: var(--terre); padding: 5px; border-radius: 99px; box-shadow: var(--ombre); overflow-x: auto; max-width: 100%; }
-.nav .entree { white-space: nowrap; padding: 7px 13px; border-radius: 99px; text-decoration: none; color: var(--encre-douce); font-weight: 500; transition: background .15s, color .15s; }
+.nav .entree { white-space: nowrap; padding: 7px 10px; border-radius: 99px; text-decoration: none; color: var(--encre-douce); font-weight: 500; transition: background .15s, color .15s; }
 .nav .entree:hover { background: var(--creux); color: var(--encre); }
 .nav a.entree.ici { background: var(--encre); color: var(--terre); font-weight: 700; }
-.recherche { margin-left: auto; flex: 1 1 150px; max-width: 300px; min-width: 150px; display: flex; align-items: center; gap: 8px; background: var(--terre); border-radius: 99px; padding: 2px 14px; color: var(--encre-douce); box-shadow: var(--ombre); border: 1.5px solid transparent; }
+.recherche { margin-left: auto; flex: 1 1 120px; max-width: 300px; min-width: 120px; display: flex; align-items: center; gap: 8px; background: var(--terre); border-radius: 99px; padding: 2px 14px; color: var(--encre-douce); box-shadow: var(--ombre); border: 1.5px solid transparent; }
 .recherche svg { width: 17px; height: 17px; flex: none; }
 .recherche input { border: 0; background: none; padding: 8px 0; flex: 1; min-width: 0; outline: none; }
 .recherche:focus-within { border-color: var(--encre); }
@@ -482,7 +482,8 @@ label.case { display: flex; align-items: center; gap: 6px; }
 .rang.neuf-rang { box-shadow: inset 4px 0 0 var(--retard, #e0523f); }
 @media (min-width: 900px) and (max-width: 1420px) {
   .nav { gap: 10px; padding-left: 22px; padding-right: 22px; }
-  .nav .entree { padding: 7px 9px; }
+  .nav .entree { padding: 7px 7px; font-size: 14px; }
+  .onglets { gap: 1px; }
   .recherche { flex-basis: 110px; min-width: 110px; }
   .recherche kbd { display: none; }
   .outils-nav { gap: 0; }
@@ -557,3 +558,37 @@ label.case { display: flex; align-items: center; gap: 6px; }
 .tete-sujet time.due { color: var(--retard); font-weight: 600; }
 .sujet-fiche .etiq { display: inline-block; font-size: 12px; font-weight: 600; color: var(--encre-douce); margin-right: 8px; }
 .panneau-tete .gros .avatar { width: 40px; height: 40px; }
+
+/* Tâches répétitives */
+.repete { font-size: 11.5px; font-weight: 600; color: var(--encre-douce); background: var(--creux); border-radius: 8px; padding: 1px 7px; white-space: nowrap; }
+.edition-tache select { font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--trait); background: var(--terre, #fff); color: inherit; }
+
+/* Contrat relié aux tâches */
+.choix-contrat { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 6px; max-height: 260px; overflow: auto; margin: -6px 0 18px; padding: 10px; border-radius: 18px; background: var(--creux); }
+.candidat { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center; text-align: left; font: inherit; font-size: 13.5px; color: inherit; border: 0; border-radius: 12px; padding: 7px 10px; background: var(--terre, #fff); cursor: pointer; }
+.candidat:hover, .candidat:focus-visible { outline: 2px solid var(--e5); }
+.candidat span:not(.cle) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.candidat time { font-size: 12px; color: var(--encre-douce); }
+.candidat time.retard { color: var(--retard); font-weight: 600; }
+.candidat[hidden] { display: none; }
+
+/* À venir */
+.agenda-retards { box-shadow: inset 0 0 0 2px var(--retard); margin-bottom: 18px; }
+.semaine-agenda { margin-bottom: 18px; display: grid; gap: 4px; }
+.jour-agenda { border-top: 1px solid var(--trait); padding: 10px 0 6px; }
+.jour-agenda:first-of-type { border-top: 0; }
+.jour-agenda h3 { font-size: 15px; font-weight: 700; display: flex; align-items: baseline; gap: 8px; }
+.jour-agenda h3 small { font-size: 12px; font-weight: 600; color: var(--e7); }
+.jour-agenda h3 .compte { margin-left: auto; font-size: 12.5px; color: var(--encre-douce); font-weight: 600; }
+.jour-agenda.libre h3 { color: var(--encre-douce); font-weight: 500; }
+.jour-agenda .taches { margin-top: 6px; }
+.agenda-retards .taches, .semaine-agenda .taches { padding: 0; }
+
+/* Points métier */
+.point-metier { display: grid; gap: 10px; padding: 16px 18px; }
+.texte-metier { width: 100%; font: inherit; font-size: 14.5px; line-height: 1.55; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--trait); background: var(--creux); color: inherit; resize: vertical; }
+.reserve { display: grid; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--encre-douce); }
+.reserve input { font: inherit; font-size: 13.5px; font-weight: 400; color: var(--encre); padding: 7px 10px; border-radius: 10px; border: 1px solid var(--trait); background: transparent; }
+.ligne-reserve { padding: 6px 0; }
+.ligne-reserve .reserve { flex: 1 1 20em; }
+.point-metier .boutons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
