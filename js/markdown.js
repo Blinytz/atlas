@@ -1,0 +1,55 @@
+// Rendu Markdown réduit pour les fiches de l'encyclopédie : titres, paragraphes, listes, tableaux,
+// citations, gras, italique, code, liens, renvois aux sources [^n] et liens vers d'autres fiches [[slug]].
+import { neutraliser as n } from './texte.js?v=57';
+
+function enLigne(texte) {
+  return n(texte)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
+    .replace(/\[\^(\d+)\]/g, '<sup class="renvoi"><a href="#" data-source="$1">$1</a></sup>')
+    .replace(/\[\[([a-z0-9-]+)(?:\|([^\]]+))?\]\]/g, (m, slug, libelle) => `<a class="lien-fiche" href="#fiche/${slug}">${libelle || slug}</a>`)
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+}
+
+export function rendreMarkdown(source) {
+  const lignes = String(source || '').replace(/\r/g, '').split('\n');
+  const html = [];
+  let i = 0;
+  while (i < lignes.length) {
+    const l = lignes[i];
+    if (!l.trim()) { i++; continue; }
+    const titre = l.match(/^(#{1,4})\s+(.*)$/);
+    if (titre) { const niv = Math.min(4, titre[1].length + 1); html.push(`<h${niv}>${enLigne(titre[2])}</h${niv}>`); i++; continue; }
+    if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lignes.length && /^\s*\|?\s*:?-{2,}/.test(lignes[i + 1])) {
+      const cellules = (x) => x.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+      const tete = cellules(l);
+      i += 2;
+      const corps = [];
+      while (i < lignes.length && /^\s*\|.*\|\s*$/.test(lignes[i])) corps.push(cellules(lignes[i++]));
+      html.push(`<div class="tableau-md"><table><thead><tr>${tete.map((c) => `<th>${enLigne(c)}</th>`).join('')}</tr></thead><tbody>${corps.map((r) => `<tr>${r.map((c) => `<td>${enLigne(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+      continue;
+    }
+    if (/^\s*[-*]\s+/.test(l) || /^\s*\d+[.)]\s+/.test(l)) {
+      const ordonnee = /^\s*\d+[.)]\s+/.test(l);
+      const items = [];
+      while (i < lignes.length && (/^\s*[-*]\s+/.test(lignes[i]) || /^\s*\d+[.)]\s+/.test(lignes[i]) || (/^\s{2,}\S/.test(lignes[i]) && items.length))) {
+        const m = lignes[i].match(/^\s*(?:[-*]|\d+[.)])\s+(.*)$/);
+        if (m) items.push(m[1]); else items[items.length - 1] += ` ${lignes[i].trim()}`;
+        i++;
+      }
+      html.push(`<${ordonnee ? 'ol' : 'ul'}>${items.map((x) => `<li>${enLigne(x)}</li>`).join('')}</${ordonnee ? 'ol' : 'ul'}>`);
+      continue;
+    }
+    if (/^>\s?/.test(l)) {
+      const bloc = [];
+      while (i < lignes.length && /^>\s?/.test(lignes[i])) bloc.push(lignes[i++].replace(/^>\s?/, ''));
+      html.push(`<blockquote>${enLigne(bloc.join(' '))}</blockquote>`);
+      continue;
+    }
+    const para = [];
+    while (i < lignes.length && lignes[i].trim() && !/^(#{1,4}\s|>|\s*[-*]\s|\s*\d+[.)]\s|\s*\|)/.test(lignes[i])) para.push(lignes[i++].trim());
+    if (para.length) html.push(`<p>${enLigne(para.join(' '))}</p>`); else i++;
+  }
+  return html.join('\n');
+}
