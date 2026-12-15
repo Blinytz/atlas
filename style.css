@@ -592,3 +592,34 @@ label.case { display: flex; align-items: center; gap: 6px; }
 .ligne-reserve { padding: 6px 0; }
 .ligne-reserve .reserve { flex: 1 1 20em; }
 .point-metier .boutons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+/* Espaces Suivi / Connaissance */
+.espaces { display: flex; gap: 2px; background: var(--creux); padding: 4px; border-radius: 99px; }
+.espaces a { padding: 6px 11px; border-radius: 99px; text-decoration: none; color: var(--encre-douce); font-weight: 600; font-size: 13.5px; white-space: nowrap; }
+.espaces a.ici { background: var(--terre); color: var(--encre); box-shadow: var(--ombre); }
+@media (min-width: 900px) and (max-width: 1420px) { .espaces a { padding: 6px 8px; font-size: 13px; } }
+
+/* Décisions et questions */
+.pile-decisions { display: grid; gap: 8px; }
+.decision { display: grid; grid-template-columns: 5.5em minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px 12px; border-radius: 14px; background: var(--creux); }
+.decision[hidden] { display: none; }
+.decision.inactive { opacity: .6; }
+.decision .quand { font-size: 12.5px; font-weight: 700; color: var(--encre-douce); padding-top: 2px; }
+.decision .texte { margin: 0; font-weight: 600; font-size: 14.5px; }
+.decision .corps > p.doux { margin: 4px 0 0; font-size: 13.5px; }
+.decision .meta, .question .meta { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; font-size: 12.5px; color: var(--encre-douce); margin-top: 5px; }
+.decision .periode { font-weight: 600; }
+.decision .periode.vigueur { color: var(--e7); }
+.decision .statut { font-weight: 700; }
+.sujets-lies { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.question { padding: 8px 0; border-bottom: 1px solid var(--trait); }
+.question:last-of-type { border-bottom: 0; }
+.question p { margin: 0; font-size: 14px; }
+.question .boutons { display: flex; gap: 6px; margin-top: 6px; }
+.ajout-question { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.ajout-question input[type=text] { flex: 1 1 12em; }
+.ajout-question input[name=destinataire] { flex: 0 1 9em; }
+.filtre-texte { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--encre-douce); }
+.filtre-texte input { font: inherit; padding: 7px 12px; border-radius: 99px; border: 1px solid var(--trait); background: var(--terre); color: var(--encre); }
+.nav .saut { flex-basis: 100%; height: 0; }
+.nav .onglets { width: max-content; }

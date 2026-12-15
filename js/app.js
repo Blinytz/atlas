@@ -1,9 +1,9 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=55';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=55';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=55';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=55';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=56';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=56';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=56';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=56';
 
-const VERSION = '55';
+const VERSION = '56';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -268,7 +268,7 @@ async function ouvrirApplication() {
 
 async function charger() {
   const depuis = new Date(Date.now() - 10 * 86400000).toISOString();
-  const [reglages, tickets, sujets, liaisons, taches, recents, personnesConnues, derniersImports, lignesRoutine, derniersMots] = await Promise.all([
+  const [reglages, tickets, sujets, liaisons, taches, recents, personnesConnues, derniersImports, lignesRoutine, derniersMots, decisions, questions] = await Promise.all([
     verifier(base.from('atlas_reglages').select('cle,valeur'), 'Lecture des réglages'),
     toutLire('atlas_tickets', COLONNES_TICKET, 'cle'),
     toutLire('atlas_sujets', '*', 'cree_le,id'),
@@ -279,8 +279,12 @@ async function charger() {
     verifier(base.from('atlas_imports').select('date_import').order('date_import', { ascending: false }).limit(2), 'Lecture du dernier import'),
     verifier(base.from('atlas_messages').select('id,date_msg,texte,sujet_id,ticket_cle').eq('type', 'routine').order('date_msg', { ascending: false }).limit(600), 'Lecture des routines'),
     verifier(base.from('atlas_dernier_mot').select('ticket_cle,dernier'), 'Lecture des derniers commentaires').catch(() => []),
+    toutLire('atlas_decisions', '*', 'date_decision,id').catch(() => []),
+    toutLire('atlas_questions', '*', 'posee_le,id').catch(() => []),
   ]);
   etat.dernierMot = new Map(derniersMots.map((x) => [x.ticket_cle, x.dernier]));
+  etat.decisions = decisions;
+  etat.questions = questions;
   // Une routine = toutes les lignes écrites au même instant
   etat.routines = [];
   for (const l of lignesRoutine) {
@@ -396,15 +400,14 @@ function statutSuggere(d) {
 
 // ---------- Éléments communs ----------
 
+const ESPACE_CONNAISSANCE = ['decisions'];
 function afficherNav(actif) {
   const r = aRegulariser();
   const total = new Set([...r.retards, ...r.sansCriticite, ...r.sansAction, ...r.statuts].map((t) => t.cle)).size;
   const onglet = (hash, nom) => `<a class="entree ${actif === hash ? 'ici' : ''}" href="#${hash}"><span class="nom">${nom}</span></a>`;
   $('#nav').innerHTML = `
     <a class="logo" href="#aujourdhui"><svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><circle cx="14" cy="14" r="12.5" stroke="currentColor" stroke-width="2"/><path d="M18.8 9.2 15.6 15.6 9.2 18.8 12.4 12.4z" fill="#f4c64f" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Atlas</a>
-    <div class="onglets">
-      ${onglet('aujourdhui', 'Aujourd\'hui')}${onglet('agenda', 'À venir')}${onglet('demandes', 'Demandes')}${onglet('tableau', 'Tableau')}${onglet('projets', 'Projets')}${onglet('interlocuteurs', 'Interlocuteurs')}${onglet('metier', 'Métier')}${onglet('suivis', 'Suivis')}${onglet('hors', 'Hors tickets')}${onglet('tickets', 'Tickets')}
-    </div>
+    <div class="espaces" role="tablist" aria-label="Espace"><a class="${ESPACE_CONNAISSANCE.includes(actif) ? '' : 'ici'}" href="#aujourdhui">Suivi</a><a class="${ESPACE_CONNAISSANCE.includes(actif) ? 'ici' : ''}" href="#decisions">Connaissance</a></div>
     <label class="recherche">${icone('loupe')}<input type="search" id="recherche" placeholder="Chercher un ticket, une note" aria-label="Recherche" autocomplete="off"><kbd>Ctrl K</kbd></label>
     <div class="outils-nav">
       <button class="outil" data-action="note-rapide" title="Note rapide (touche N)" aria-label="Note rapide"><b aria-hidden="true">+</b></button>
@@ -413,6 +416,10 @@ function afficherNav(actif) {
       <button class="outil" data-action="theme" title="Jour ou nuit" aria-label="Jour ou nuit">${icone('theme')}</button>
       <button class="outil" data-action="deconnexion" title="Déconnexion" aria-label="Déconnexion">${icone('sortie')}</button>
       <span class="version">v${VERSION}</span>
+    </div>
+    <i class="saut" aria-hidden="true"></i>
+    <div class="onglets">${ESPACE_CONNAISSANCE.includes(actif) ? onglet('decisions', 'Décisions') : `
+      ${onglet('aujourdhui', 'Aujourd\'hui')}${onglet('agenda', 'À venir')}${onglet('demandes', 'Demandes')}${onglet('tableau', 'Tableau')}${onglet('projets', 'Projets')}${onglet('interlocuteurs', 'Interlocuteurs')}${onglet('metier', 'Métier')}${onglet('suivis', 'Suivis')}${onglet('hors', 'Hors tickets')}${onglet('tickets', 'Tickets')}`}
     </div>`;
 }
 
@@ -777,6 +784,60 @@ function vueAgenda() {
     ${sansDate.length ? `<section class="carte bloc semaine-agenda"><h2>Sans date <small class="doux">${sansDate.length}</small></h2><ul class="taches">${sansDate.map((t) => ligneTache(t, { contexte: true })).join('')}</ul></section>` : ''}`;
 }
 
+// ---------- Décisions et questions ouvertes ----------
+
+function decisionsDe(d) {
+  return (etat.decisions || []).filter((x) => x.sujet_id === d.id || (x.sujets_touches || []).includes(d.id))
+    .sort((a, b) => String(b.date_decision || '').localeCompare(String(a.date_decision || '')));
+}
+function questionsDe(d, nom = null) {
+  return (etat.questions || []).filter((q) => q.sujet_id === d.id && q.statut === 'ouverte' && (!nom || personnes(q.destinataire || '').some((p) => p.toLowerCase() === nom.toLowerCase())));
+}
+function periodeDecision(x) {
+  if (!x.periode_debut && !x.periode_fin) return '';
+  if (x.periode_debut && x.periode_fin) return `du ${jourCourt(x.periode_debut)} au ${jourCourt(x.periode_fin)}`;
+  return x.periode_fin ? `jusqu'au ${jourCourt(x.periode_fin)}` : `à partir du ${jourCourt(x.periode_debut)}`;
+}
+function decisionEnVigueur(x) {
+  const j = aujourdhui();
+  return x.statut === 'active' && (x.periode_debut || x.periode_fin) && (!x.periode_debut || x.periode_debut <= j) && (!x.periode_fin || x.periode_fin >= j);
+}
+function carteDecision(x, { avecSujet = true } = {}) {
+  const sujetsLies = [x.sujet_id, ...(x.sujets_touches || [])].filter((v, i, t) => v && t.indexOf(v) === i).map((id) => etat.demandes.find((d) => d.id === id)).filter(Boolean);
+  const periode = periodeDecision(x);
+  return `<article class="decision ${x.statut !== 'active' ? 'inactive' : ''}" data-texte="${n(`${x.texte} ${x.detail || ''} ${x.decide_par || ''} ${sujetsLies.map((d) => `${d.cle} ${d.titre}`).join(' ')}`.toLowerCase())}">
+    <div class="quand">${x.date_decision ? n(jourCourt(x.date_decision)) : 'Date ?'}</div>
+    <div class="corps"><p class="texte">${n(x.texte)}</p>${x.detail ? `<p class="doux">${n(x.detail)}</p>` : ''}
+      <div class="meta">${periode ? `<span class="periode ${decisionEnVigueur(x) ? 'vigueur' : ''}">${n(periode)}</span>` : ''}${x.decide_par ? `<span>Par ${n(x.decide_par)}</span>` : ''}${x.source ? `<span>${n(x.source)}</span>` : ''}${x.ticket_cle ? lienJira(x.ticket_cle, n(x.ticket_cle)) : ''}${x.statut === 'levee' ? '<span class="statut">Levée</span>' : x.statut === 'remplacee' ? '<span class="statut">Remplacée</span>' : ''}</div>
+      ${avecSujet && sujetsLies.length ? `<div class="sujets-lies">${sujetsLies.map((d) => puceNumevo(d, true)).join('')}</div>` : ''}</div>
+    <div class="outils-decision">${x.statut === 'active' ? `<button class="bouton second petit" data-action="decision-lever" data-decision="${x.id}">Lever</button>` : `<button class="bouton second petit" data-action="decision-reactiver" data-decision="${x.id}">Réactiver</button>`}</div>
+  </article>`;
+}
+function ligneQuestion(q) {
+  return `<div class="question"><p>${n(q.texte)}</p><div class="meta">${q.destinataire ? `<span>À ${n(q.destinataire)}</span>` : ''}${q.posee_le ? `<span>posée le ${n(jourCourt(q.posee_le))}</span>` : ''}${q.bloque ? `<span>bloque ${n(q.bloque)}</span>` : ''}${q.ticket_cle ? lienJira(q.ticket_cle, n(q.ticket_cle)) : ''}</div>
+    <div class="boutons"><button class="bouton second petit" data-action="question-repondue" data-question="${q.id}">Répondue</button><button class="bouton second petit" data-action="question-abandonner" data-question="${q.id}">Abandonner</button></div></div>`;
+}
+function blocDecisionsQuestions(d) {
+  const decs = decisionsDe(d);
+  const qs = questionsDe(d);
+  return `<div class="section"><h3>Questions ouvertes <small>${qs.length || ''}</small></h3><div class="carte">
+      ${qs.map(ligneQuestion).join('') || '<p class="doux" style="margin:0 0 8px">Aucune question en suspens.</p>'}
+      <form class="ajout-question" data-form="question" data-sujet="${d.id}"><input type="text" name="texte" placeholder="Nouvelle question" aria-label="Nouvelle question" autocomplete="off" required><input type="text" name="destinataire" placeholder="À qui" aria-label="Posée à" autocomplete="off"><button class="bouton second" type="submit">Ajouter</button></form></div></div>
+    <div class="section"><h3>Décisions <small>${decs.length || ''}</small></h3>
+      ${decs.length ? `<div class="pile-decisions">${decs.map((x) => carteDecision(x, { avecSujet: false })).join('')}</div>` : ''}
+      <form class="ajout-question" data-form="decision" data-sujet="${d.id}"><input type="text" name="texte" placeholder="Nouvelle décision" aria-label="Nouvelle décision" autocomplete="off" required><input type="date" name="date" aria-label="Date de la décision" value="${aujourdhui()}"><button class="bouton second" type="submit">Ajouter</button></form></div>`;
+}
+function vueDecisions() {
+  const toutes = (etat.decisions || []).slice().sort((a, b) => String(b.date_decision || '').localeCompare(String(a.date_decision || '')));
+  const actives = toutes.filter((x) => x.statut === 'active');
+  const vigueur = actives.filter(decisionEnVigueur);
+  const autres = toutes.filter((x) => x.statut !== 'active');
+  return `${entete('Décisions', `${actives.length} décision${actives.length > 1 ? 's' : ''} active${actives.length > 1 ? 's' : ''}`, '<label class="filtre-texte">Filtrer<input type="search" id="filtre-decisions" autocomplete="off" aria-label="Filtrer les décisions"></label>')}
+    ${vigueur.length ? `<section class="carte bloc"><h2>En vigueur sur une période</h2><div class="pile-decisions">${vigueur.map((x) => carteDecision(x)).join('')}</div></section>` : ''}
+    <section class="carte bloc"><h2>Toutes les décisions</h2><div class="pile-decisions">${actives.map((x) => carteDecision(x)).join('') || '<p class="doux">Aucune décision enregistrée.</p>'}</div></section>
+    ${autres.length ? `<section class="carte bloc"><h2>Levées ou remplacées</h2><div class="pile-decisions">${autres.map((x) => carteDecision(x)).join('')}</div></section>` : ''}`;
+}
+
 // ---------- Vue Points métier ----------
 
 function vueMetier() {
@@ -997,7 +1058,8 @@ function panneauPersonne(nom) {
       <div class="tete-sujet">${puceNumevo(d, true)}<b>${n(d.titre)}</b><time class="${attente.due ? 'due' : ''}">${((total) => (direct && total > attente.jours ? `${total} j ouvrés d'attente (${attente.jours} depuis la dernière relance)` : `${attente.jours} j ouvrés`))(attenteCumulee(d))}${direct ? '' : ` (côté ${n(attente.qui)})`}</time></div>
       ${d.sujet.contexte_court ? `<p class="doux">${n(d.sujet.contexte_court)}</p>` : ''}
       ${porteur && porteur.attendu ? `<p><span class="etiq">Attendu</span>${n(porteur.attendu)}</p>` : ''}
-      ${question && question !== (porteur && porteur.attendu) ? `<p><span class="etiq">Question</span>${n(question)}</p>` : ''}
+      ${question && question !== (porteur && porteur.attendu) ? `<p><span class="etiq">Relance</span>${n(question)}</p>` : ''}
+      ${questionsDe(d, nom).map((q) => `<p><span class="etiq">Question</span>${n(q.texte)}${q.posee_le ? ` <small class="doux">(${n(jourCourt(q.posee_le))})</small>` : ''}</p>`).join('')}
     </article>`;
   };
   ouvrirPanneau(`
@@ -1467,6 +1529,7 @@ async function panneauDemande(cle) {
 
     <div class="section"><h3>Tâches</h3><div class="carte">
       <ul class="taches">${taches.map((t) => ligneTache(t)).join('')}</ul>${formulaireTache(`data-sujet="${d.id}"`)}</div></div>
+    ${blocDecisionsQuestions(d)}
 
     ${planner.length ? `<div class="section"><details><summary>Repris de Planner</summary><div style="margin-top:8px">${planner.map((x) => `<div class="note planner"><div class="texte-jira">${rendreTexteJira(x.texte)}</div></div>`).join('')}</div></details></div>` : ''}
     <div class="section"><details><summary>Descriptif de la demande</summary><div class="texte-jira carte" style="margin-top:8px">${rendreTexteJira(descriptif || 'Aucun descriptif.')}</div></details></div>
@@ -1689,6 +1752,22 @@ async function ajouterTache(formulaire) {
   etat.slotOuvert = null;
   redessiner();
 }
+async function majDecision(id, modification) {
+  const x = etat.decisions.find((y) => y.id === id);
+  const avant = x ? Object.fromEntries(Object.keys(modification).map((k) => [k, x[k]])) : null;
+  await verifier(base.from('atlas_decisions').update({ ...modification, maj_le: new Date().toISOString() }).eq('id', id), 'Mise à jour de la décision');
+  if (x) Object.assign(x, modification);
+  router();
+  if (avant) bulle('Décision mise à jour', false, () => majDecision(id, avant));
+}
+async function majQuestion(id, modification) {
+  const x = etat.questions.find((y) => y.id === id);
+  const avant = x ? Object.fromEntries(Object.keys(modification).map((k) => [k, x[k] ?? null])) : null;
+  await verifier(base.from('atlas_questions').update(modification).eq('id', id), 'Mise à jour de la question');
+  if (x) Object.assign(x, modification);
+  router();
+  if (avant) bulle(modification.statut === 'repondue' ? 'Question marquée répondue' : 'Question mise à jour', false, () => majQuestion(id, avant));
+}
 async function majTache(id, modification) {
   await verifier(base.from('atlas_taches').update(modification).eq('id', id), 'Mise à jour de la tâche');
   const t = etat.taches.find((x) => x.id === id);
@@ -1760,6 +1839,7 @@ async function majSujet(id, modification) {
 function vueDeBase(hash) {
   if (hash.startsWith('#demandes')) return ['demandes', vueDemandes];
   if (hash.startsWith('#agenda')) return ['agenda', vueAgenda];
+  if (hash.startsWith('#decisions')) return ['decisions', vueDecisions];
   if (hash.startsWith('#metier')) return ['metier', vueMetier];
   if (hash.startsWith('#tableau')) return ['tableau', vueTableau];
   if (hash.startsWith('#projets')) return ['projets', vueProjets];
@@ -1968,6 +2048,10 @@ document.addEventListener('click', (evenement) => {
         await navigator.clipboard.writeText(d.sujet.avancement_metier || '');
         bulle('Avancement copié');
       },
+      'decision-lever': () => majDecision(action.dataset.decision, { statut: 'levee' }),
+      'decision-reactiver': () => majDecision(action.dataset.decision, { statut: 'active' }),
+      'question-repondue': () => majQuestion(action.dataset.question, { statut: 'repondue', repondue_le: aujourdhui() }),
+      'question-abandonner': () => majQuestion(action.dataset.question, { statut: 'abandonnee' }),
       'metier-copier': async () => {
         const champ = document.querySelector(`textarea[data-avancement="${action.dataset.sujet}"]`);
         const d = etat.demandes.find((x) => x.id === action.dataset.sujet);
@@ -2111,6 +2195,19 @@ document.addEventListener('submit', (evenement) => {
       if (tache && recurrence !== (tache.recurrence || null)) modification.recurrence = recurrence;
       if (tache && Object.keys(modification).length) await majTache(tache.id, modification); else redessiner();
     }
+    else if (type === 'question') {
+      const texte = formulaire.elements.texte.value.trim();
+      if (!texte) return;
+      const creees = await verifier(base.from('atlas_questions').insert({ sujet_id: formulaire.dataset.sujet, texte, destinataire: formulaire.elements.destinataire.value.trim() || null, posee_le: aujourdhui(), statut: 'ouverte' }).select(), 'Ajout de la question');
+      etat.questions.push(...creees);
+      router();
+    } else if (type === 'decision') {
+      const texte = formulaire.elements.texte.value.trim();
+      if (!texte) return;
+      const creees = await verifier(base.from('atlas_decisions').insert({ sujet_id: formulaire.dataset.sujet, texte, date_decision: formulaire.elements.date.value || aujourdhui(), source: 'Saisie', statut: 'active', sujets_touches: [] }).select(), 'Ajout de la décision');
+      etat.decisions.push(...creees);
+      router();
+    }
     else if (type === 'chantier') {
       const crees = await verifier(base.from('atlas_sujets').insert({ titre: formulaire.elements.titre.value.trim(), nature: formulaire.elements.nature.value }).select(), 'Création du chantier');
       etat.sujets.push(...crees);
@@ -2192,6 +2289,11 @@ document.addEventListener('input', (evenement) => {
   if (evenement.target.closest && evenement.target.closest('.pari.libre')) {
     const q = evenement.target.value.trim().toLowerCase();
     document.querySelectorAll('.choix-contrat .candidat').forEach((b) => { b.hidden = Boolean(q) && !b.dataset.texte.includes(q); });
+    return;
+  }
+  if (evenement.target.id === 'filtre-decisions') {
+    const q = evenement.target.value.trim().toLowerCase();
+    document.querySelectorAll('.pile-decisions .decision').forEach((el) => { el.hidden = Boolean(q) && !el.dataset.texte.includes(q); });
     return;
   }
   if (evenement.target.id !== 'recherche') return;
