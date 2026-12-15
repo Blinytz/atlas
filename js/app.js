@@ -1,11 +1,11 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=61';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=61';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=61';
-import { rendreMarkdown } from './markdown.js?v=61';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=61';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=61';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=62';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=62';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=62';
+import { rendreMarkdown } from './markdown.js?v=62';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=62';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=62';
 
-const VERSION = '61';
+const VERSION = '62';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -283,7 +283,7 @@ async function charger() {
     verifier(base.from('atlas_dernier_mot').select('ticket_cle,dernier'), 'Lecture des derniers commentaires').catch(() => []),
     toutLire('atlas_decisions', '*', 'date_decision,id').catch(() => []),
     toutLire('atlas_questions', '*', 'posee_le,id').catch(() => []),
-    toutLire('atlas_fiches', 'id,slug,titre,domaine,chapeau,etat,sujets,version,verifiee_le,maj_le', 'domaine,titre').catch(() => []),
+    toutLire('atlas_fiches', 'id,slug,titre,domaine,chapeau,contenu,etat,sujets,version,verifiee_le,maj_le', 'domaine,titre').catch(() => []),
     toutLire('atlas_glossaire', '*', 'terme').catch(() => []),
     toutLire('atlas_documents', '*', 'cree_le,id').catch(() => []),
     toutLire('atlas_cas_usage', '*', 'macro_process,process,code,libelle,id').catch(() => []),
@@ -849,15 +849,39 @@ function blocDecisionsQuestions(d) {
       ${decs.length ? `<div class="pile-decisions">${decs.map((x) => carteDecision(x, { avecSujet: false })).join('')}</div>` : ''}
       <form class="ajout-question" data-form="decision" data-sujet="${d.id}"><input type="text" name="texte" placeholder="Nouvelle décision" aria-label="Nouvelle décision" autocomplete="off" required><input type="date" name="date" aria-label="Date de la décision" value="${aujourdhui()}"><button class="bouton second" type="submit">Ajouter</button></form></div>`;
 }
+// ---------- Espace Connaissance : gabarit commun ----------
+
+/** En-tête commun aux pages de l'espace Connaissance : titre, compteurs, recherche et actions toujours au même endroit. */
+function enteteK(titre, compteurs = [], { recherche = null, actions = '' } = {}) {
+  const champ = recherche ? `<label class="k-cherche">${icone('loupe')}<input type="search" id="${recherche.id}" placeholder="${n(recherche.texte)}" aria-label="${n(recherche.texte)}" value="${n(recherche.valeur || '')}" autocomplete="off"></label>` : '';
+  return `<header class="k-tete"><div class="k-titre"><h1>${n(titre)}</h1>${compteurs.length ? `<p>${compteurs.filter(Boolean).map((c) => `<span>${c}</span>`).join('')}</p>` : ''}</div><div class="k-outils">${champ}${actions}</div></header>`;
+}
+/** Petit menu déroulant d'action (formulaire court derrière un bouton). */
+function menuK(libelle, contenu, { principal = false, id = '' } = {}) {
+  return `<details class="k-menu" ${id ? `id="${id}"` : ''}><summary class="bouton ${principal ? '' : 'second'}">${libelle}</summary><div class="k-menu-corps">${contenu}</div></details>`;
+}
+function entreeRail(libelle, compte, actif, attrs) {
+  return `<button class="k-rail-entree ${actif ? 'ici' : ''}" ${attrs}><span>${libelle}</span>${compte !== '' && compte !== null ? `<small>${compte}</small>` : ''}</button>`;
+}
+
 function vueDecisions() {
   const toutes = (etat.decisions || []).slice().sort((a, b) => String(b.date_decision || '').localeCompare(String(a.date_decision || '')));
   const actives = toutes.filter((x) => x.statut === 'active');
   const vigueur = actives.filter(decisionEnVigueur);
   const autres = toutes.filter((x) => x.statut !== 'active');
-  return `${entete('Décisions', `${actives.length} décision${actives.length > 1 ? 's' : ''} active${actives.length > 1 ? 's' : ''}`, '<label class="filtre-texte">Filtrer<input type="search" id="filtre-decisions" autocomplete="off" aria-label="Filtrer les décisions"></label>')}
-    ${vigueur.length ? `<section class="carte bloc"><h2>En vigueur sur une période</h2><div class="pile-decisions">${vigueur.map((x) => carteDecision(x)).join('')}</div></section>` : ''}
-    <section class="carte bloc"><h2>Toutes les décisions</h2><div class="pile-decisions">${actives.map((x) => carteDecision(x)).join('') || '<p class="doux">Aucune décision enregistrée.</p>'}</div></section>
-    ${autres.length ? `<section class="carte bloc"><h2>Levées ou remplacées</h2><div class="pile-decisions">${autres.map((x) => carteDecision(x)).join('')}</div></section>` : ''}`;
+  const mois = new Map();
+  for (const x of actives) {
+    const cle = x.date_decision ? String(x.date_decision).slice(0, 7) : 'sans';
+    if (!mois.has(cle)) mois.set(cle, []);
+    mois.get(cle).push(x);
+  }
+  const nomMois = (cle) => (cle === 'sans' ? 'Sans date' : new Date(`${cle}-01T12:00:00`).toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }).replace(/^./, (c) => c.toUpperCase()));
+  return `${enteteK('Décisions', [`<b>${actives.length}</b> active${actives.length > 1 ? 's' : ''}`, vigueur.length ? `<b>${vigueur.length}</b> en vigueur sur une période` : '', autres.length ? `${autres.length} levée${autres.length > 1 ? 's' : ''} ou remplacée${autres.length > 1 ? 's' : ''}` : ''], { recherche: { id: 'filtre-decisions', texte: 'Filtrer les décisions' } })}
+    ${vigueur.length ? `<section class="k-bandeau"><h2>En vigueur en ce moment</h2><div class="pile-decisions">${vigueur.map((x) => carteDecision(x)).join('')}</div></section>` : ''}
+    <div class="k-colonne">
+      ${[...mois].map(([cle, liste]) => `<section class="k-groupe"><h2 class="k-groupe-titre">${n(nomMois(cle))} <small>${liste.length}</small></h2><div class="k-liste pile-decisions">${liste.map((x) => carteDecision(x)).join('')}</div></section>`).join('') || '<p class="vide">Aucune décision enregistrée.</p>'}
+      ${autres.length ? `<details class="k-replie"><summary>Levées ou remplacées <small>${autres.length}</small></summary><div class="k-liste pile-decisions">${autres.map((x) => carteDecision(x)).join('')}</div></details>` : ''}
+    </div>`;
 }
 
 // ---------- Encyclopédie ----------
@@ -866,18 +890,38 @@ const ETATS_FICHE = { brouillon: 'Brouillon', a_verifier: 'À vérifier', valide
 const ETATS_SOURCE = { confirmee: 'Confirmée', a_verifier: 'À vérifier', contredite: 'Contredite' };
 const NATURES_SOURCE = { ticket: 'Ticket', document: 'Document', decision: 'Décision', note: 'Note', echange: 'Échange', autre: 'Autre' };
 function slugDe(texte) {
-  return String(texte).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'fiche';
+  return String(texte).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'fiche';
 }
 function pastilleEtatFiche(e) { return `<span class="etat-fiche ${n(e)}">${n(ETATS_FICHE[e] || e)}</span>`; }
+function pointEtat(e) { return e === 'validee' ? '' : `<i class="k-point ${n(e)}" title="${n(ETATS_FICHE[e] || e)}"></i>`; }
 function vueEncyclopedie() {
   const fiches = etat.fiches || [];
   const domaines = [...new Set(fiches.map((f) => f.domaine))].sort((a, b) => a.localeCompare(b, 'fr'));
-  const aVerifier = fiches.filter((f) => f.etat !== 'validee').length;
-  const sous = `${fiches.length} fiche${fiches.length > 1 ? 's' : ''} dans ${domaines.length} domaine${domaines.length > 1 ? 's' : ''}${aVerifier ? `, ${aVerifier} à relire` : ''}. ${(etat.glossaire || []).length} termes au glossaire, ${(etat.documents || []).filter((d) => d.statut === 'actif').length} documents.`;
-  return `${entete('Encyclopédie', sous, '<label class="filtre-texte">Filtrer<input type="search" id="filtre-fiches" autocomplete="off" aria-label="Filtrer les fiches"></label>')}
-    <section class="domaines">${domaines.map((dom) => `<article class="carte domaine"><h2>${n(dom)}</h2>${fiches.filter((f) => f.domaine === dom).map((f) => `<a class="ligne-fiche" href="#fiche/${n(f.slug)}" data-texte="${n(`${f.titre} ${f.chapeau || ''} ${dom}`.toLowerCase())}"><b>${n(f.titre)}</b>${f.chapeau ? `<small>${n(texteBrut(f.chapeau, 140))}</small>` : ''}${pastilleEtatFiche(f.etat)}</a>`).join('')}</article>`).join('') || '<p class="vide">Aucune fiche pour l\'instant.</p>'}</section>
-    <section class="carte bloc"><h2>Importer un paquet de connaissance</h2><p class="doux">Fichier préparé par Claude : fiches, sources et termes du glossaire. Une fiche qui existe déjà reçoit une nouvelle version, l'ancienne est archivée.</p><label class="zone-depot petite"><input type="file" id="paquet-connaissance" accept=".json"><b>Choisir le fichier</b></label><div id="journal-paquet" class="journal-docs" aria-live="polite"></div></section>
-    <section class="carte bloc"><h2>Nouvelle fiche</h2><form class="ajout-question" data-form="fiche-nouvelle"><input type="text" name="titre" placeholder="Titre, par exemple Promotions chez Sider" aria-label="Titre de la fiche" required autocomplete="off"><input type="text" name="domaine" list="liste-domaines" placeholder="Domaine" aria-label="Domaine" required autocomplete="off"><datalist id="liste-domaines">${domaines.map((d) => `<option value="${n(d)}">`).join('')}</datalist><button class="bouton" type="submit">Créer</button></form></section>`;
+  const aRelire = fiches.filter((f) => f.etat !== 'validee');
+  const choix = etat.filtreDomaine || 'tous';
+  const visibles = choix === 'relire' ? aRelire : choix === 'tous' ? fiches : fiches.filter((f) => f.domaine === choix);
+  const groupes = [...new Set(visibles.map((f) => f.domaine))].sort((a, b) => a.localeCompare(b, 'fr'));
+  const recentes = fiches.slice().sort((a, b) => String(b.maj_le || '').localeCompare(String(a.maj_le || ''))).slice(0, 5);
+  const ligne = (f) => `<a class="k-ligne k-ligne-fiche" href="#fiche/${n(f.slug)}" data-texte="${n(`${f.titre} ${f.chapeau || ''} ${f.domaine}`.toLowerCase())}"><span class="k-nom">${n(f.titre)}</span><span class="k-resume">${n(texteBrut(f.chapeau || '', 160))}</span>${pointEtat(f.etat)}</a>`;
+  const nouvelle = `<form class="k-form" data-form="fiche-nouvelle"><label>Titre<input type="text" name="titre" placeholder="Promotions chez Sider" required autocomplete="off"></label><label>Domaine<input type="text" name="domaine" list="liste-domaines" required autocomplete="off"></label><datalist id="liste-domaines">${domaines.map((d) => `<option value="${n(d)}">`).join('')}</datalist><button class="bouton" type="submit">Créer la fiche</button></form>`;
+  const paquet = `<p class="doux petit">Fichier préparé par Claude. Une fiche qui existe déjà reçoit une nouvelle version.</p><label class="bouton second k-fichier"><input type="file" id="paquet-connaissance" accept=".json">Choisir le fichier</label><div id="journal-paquet" class="journal-docs" aria-live="polite"></div>`;
+  return `${enteteK('Encyclopédie', [`<b>${fiches.length}</b> fiches`, `${domaines.length} domaines`, aRelire.length ? `<b class="k-a-relire">${aRelire.length}</b> à relire` : ''], { recherche: { id: 'filtre-fiches', texte: 'Filtrer les fiches' }, actions: `${menuK('Importer', paquet)}${menuK('Nouvelle fiche', nouvelle, { principal: true })}` })}
+    <div class="k-cadre">
+      <nav class="k-rail" aria-label="Domaines">
+        ${entreeRail('Toutes les fiches', fiches.length, choix === 'tous', 'data-action="k-domaine" data-domaine="tous"')}
+        ${aRelire.length ? entreeRail('<i class="k-point a_verifier"></i>À relire', aRelire.length, choix === 'relire', 'data-action="k-domaine" data-domaine="relire"') : ''}
+        <h3>Domaines</h3>
+        ${domaines.map((d) => entreeRail(n(d), fiches.filter((f) => f.domaine === d).length, choix === d, `data-action="k-domaine" data-domaine="${n(d)}"`)).join('')}
+        <h3>Ailleurs</h3>
+        <a class="k-rail-entree" href="#glossaire"><span>Glossaire</span><small>${(etat.glossaire || []).length}</small></a>
+        <a class="k-rail-entree" href="#documents"><span>Documents</span><small>${(etat.documents || []).filter((d) => d.statut === 'actif').length}</small></a>
+      </nav>
+      <div class="k-principal">
+        ${choix === 'tous' && recentes.length ? `<section class="k-recentes"><h2 class="k-groupe-titre">Modifiées récemment</h2><div class="k-tuiles">${recentes.map((f) => `<a class="k-tuile" href="#fiche/${n(f.slug)}"><small>${n(f.domaine)}</small><b>${n(f.titre)}</b><span>${n(ilYA(f.maj_le))}</span></a>`).join('')}</div></section>` : ''}
+        ${groupes.map((g) => `<section class="k-groupe"><h2 class="k-groupe-titre">${n(g)} <small>${visibles.filter((f) => f.domaine === g).length}</small></h2><div class="k-liste">${visibles.filter((f) => f.domaine === g).map(ligne).join('')}</div></section>`).join('') || '<p class="vide">Aucune fiche pour l\'instant.</p>'}
+        <p class="vide k-aucun" hidden>Aucune fiche ne correspond.</p>
+      </div>
+    </div>`;
 }
 /** Paquet préparé par Claude : { fiches: [{ slug, titre, domaine, chapeau, contenu, etat, numevos }], sources: [{ slug, numero, … }], glossaire: [{ terme, … }] }. */
 async function importerPaquet(paquet) {
@@ -916,6 +960,7 @@ async function importerPaquet(paquet) {
     termes++;
   }
   journal(`${creees} fiche${creees > 1 ? 's' : ''} créée${creees > 1 ? 's' : ''}, ${versions} mise${versions > 1 ? 's' : ''} à jour, ${(paquet.sources || []).length} sources, ${termes} termes.`);
+  bulle(`Paquet importé : ${creees} fiche${creees > 1 ? 's' : ''} créée${creees > 1 ? 's' : ''}, ${versions} mise${versions > 1 ? 's' : ''} à jour, ${termes} termes`);
   etat.ficheCache = {};
   await charger();
   const garde = ($('#journal-paquet') || {}).innerHTML || '';
@@ -939,63 +984,119 @@ function vueFiche() {
     tenter(async () => { await chargerFiche(slug); if (etat.fond === `#fiche/${slug}` || decodeURIComponent(etat.fond.slice(7)) === slug) dessinerFond(); });
     return '<p class="doux" style="padding:40px 0">Chargement de la fiche…</p>';
   }
-  if (c.absente) return `${entete('Fiche introuvable')}<p><a href="#encyclopedie">Retour à l'encyclopédie</a></p>`;
+  if (c.absente) return `${enteteK('Fiche introuvable')}<p><a href="#encyclopedie">Retour à l'encyclopédie</a></p>`;
   const { fiche: f, sources, versions } = c;
   const lies = (f.sujets || []).map((id) => etat.demandes.find((d) => d.id === id)).filter(Boolean);
   const decs = (etat.decisions || []).filter((x) => x.statut === 'active' && lies.some((d) => x.sujet_id === d.id));
   if (etat.ficheEdition === slug) {
-    return `${entete(`Modifier : ${f.titre}`)}
+    return `${enteteK(`Modifier : ${f.titre}`)}
       <form class="carte bloc edition-fiche" data-form="fiche" data-slug="${n(slug)}">
-        <label>Titre<input type="text" name="titre" value="${n(f.titre)}" required></label>
-        <label>Domaine<input type="text" name="domaine" value="${n(f.domaine)}" required></label>
+        <div class="k-deux"><label>Titre<input type="text" name="titre" value="${n(f.titre)}" required></label>
+        <label>Domaine<input type="text" name="domaine" value="${n(f.domaine)}" required></label></div>
         <label>Chapeau<textarea name="chapeau" rows="2">${n(f.chapeau || '')}</textarea></label>
-        <label>Contenu (titres avec ##, listes avec -, renvois aux sources avec [^1], liens vers une fiche avec [[nom-de-fiche]])<textarea name="contenu" rows="24" class="code">${n(f.contenu)}</textarea></label>
+        <label>Contenu<textarea name="contenu" rows="26" class="code">${n(f.contenu)}</textarea><small class="doux">Titres avec ##, listes avec -, renvois aux sources avec [^1], liens vers une fiche avec [[nom-de-fiche]].</small></label>
         <label>Motif de la modification<input type="text" name="motif" placeholder="Ce qui change et pourquoi" autocomplete="off"></label>
         <div class="boutons"><button class="bouton" type="submit">Enregistrer la version ${f.version + 1}</button><button class="bouton second" type="button" data-action="fiche-annuler">Annuler</button></div>
       </form>`;
   }
-  return `<header class="haut fiche-tete"><div><a class="retour" href="#encyclopedie">Encyclopédie</a><span class="doux"> · ${n(f.domaine)}</span><h1>${n(f.titre)}</h1>${f.chapeau ? `<p>${n(f.chapeau)}</p>` : ''}</div>
-      <div class="actions-fiche">${pastilleEtatFiche(f.etat)}<select data-fiche-etat="${n(slug)}" aria-label="État de la fiche">${Object.entries(ETATS_FICHE).map(([k, v]) => `<option value="${k}" ${f.etat === k ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="bouton second" data-action="fiche-modifier" data-slug="${n(slug)}">Modifier</button></div></header>
-    <div class="fiche-corps">
-      <article class="carte bloc contenu-fiche">${rendreMarkdown(f.contenu) || '<p class="doux">Fiche vide.</p>'}</article>
-      <aside class="cote">
-        <section class="carte bloc"><h2>Sources</h2>${sources.map((x) => `<div class="source ${n(x.etat)}" id="src-${x.numero}"><b>${x.numero}</b><div><span class="nature">${n(NATURES_SOURCE[x.nature] || x.nature)}</span> ${x.nature === 'ticket' && x.ref ? lienJira(x.ref, n(x.ref)) : n(x.libelle || x.ref || '')}${x.date_source ? ` <small class="doux">${n(jourCourt(x.date_source))}</small>` : ''}${x.etat !== 'confirmee' ? ` <span class="etat-source">${n(ETATS_SOURCE[x.etat])}</span>` : ''}${x.nature === 'ticket' && x.libelle ? `<p>${n(x.libelle)}</p>` : ''}${x.extrait ? `<p class="doux">${n(x.extrait)}</p>` : ''}${x.commentaire ? `<p class="commentaire-source">${n(x.commentaire)}</p>` : ''}</div></div>`).join('') || '<p class="doux">Aucune source.</p>'}</section>
-        ${lies.length ? `<section class="carte bloc"><h2>Demandes liées</h2><div class="sujets-lies">${lies.map((d) => puceNumevo(d, true)).join('')}</div></section>` : ''}
-        ${decs.length ? `<section class="carte bloc"><h2>Décisions liées</h2><div class="pile-decisions">${decs.map((x) => carteDecision(x, { avecSujet: false })).join('')}</div></section>` : ''}
-        <section class="carte bloc"><h2>Historique</h2><p class="doux petit">Version ${f.version}, mise à jour ${n(ilYA(f.maj_le))}${f.verifiee_le ? `, vérifiée le ${n(jourCourt(f.verifiee_le))}` : ''}.</p>${versions.map((v) => `<div class="version"><b>v${v.version}</b> ${n(ilYA(v.cree_le))}${v.motif ? ` <span class="doux">${n(v.motif)}</span>` : ''}</div>`).join('')}</section>
+  const sommaire = String(f.contenu || '').split('\n').map((l) => l.match(/^##\s+(.*)$/)).filter(Boolean).map((m) => ({ titre: m[1].replace(/\*\*|`/g, ''), ancre: `s-${m[1].toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}` }));
+  const citeePar = (etat.fiches || []).filter((x) => x.slug !== f.slug && String(x.contenu || '').includes(`[[${f.slug}`));
+  const etats = Object.entries(ETATS_FICHE).map(([k, v]) => `<label class="${f.etat === k ? 'ici' : ''}"><input type="radio" name="etat-fiche" value="${k}" data-fiche-etat="${n(slug)}" ${f.etat === k ? 'checked' : ''}>${v}</label>`).join('');
+  const ligneSource = (x) => `<div class="source ${n(x.etat)}" id="src-${x.numero}"><b>${x.numero}</b><div><span class="nature">${n(NATURES_SOURCE[x.nature] || x.nature)}</span> ${x.nature === 'ticket' && x.ref ? lienJira(x.ref, n(x.ref)) : x.nature === 'document' && x.ref && (etat.documents || []).some((d) => d.id === x.ref) ? `<a href="#document/${n(x.ref)}">${n(x.libelle || 'Document')}</a>` : n(x.libelle || x.ref || '')}${x.date_source ? ` <small class="doux">${n(jourCourt(x.date_source))}</small>` : ''}${x.etat !== 'confirmee' ? ` <span class="etat-source">${n(ETATS_SOURCE[x.etat])}</span>` : ''}${x.nature === 'ticket' && x.libelle ? `<p>${n(x.libelle)}</p>` : ''}${x.extrait ? `<p class="doux">${n(x.extrait)}</p>` : ''}${x.commentaire ? `<p class="commentaire-source">${n(x.commentaire)}</p>` : ''}</div></div>`;
+  return `<header class="k-fiche-tete">
+      <nav class="k-fil"><a href="#encyclopedie">Encyclopédie</a><span>/</span><a href="#encyclopedie" data-action="k-domaine" data-domaine="${n(f.domaine)}">${n(f.domaine)}</a></nav>
+      <div class="k-fiche-ligne"><div><h1>${n(f.titre)}</h1>${f.chapeau ? `<p class="k-chapeau">${n(f.chapeau)}</p>` : ''}
+        <p class="k-meta"><span>Version ${f.version}</span><span>mise à jour ${n(ilYA(f.maj_le))}</span>${f.verifiee_le ? `<span>vérifiée le ${n(jourCourt(f.verifiee_le))}</span>` : ''}<span>${sources.length} source${sources.length > 1 ? 's' : ''}</span></p></div>
+        <div class="k-fiche-actions"><div class="k-segments etat-${n(f.etat)}" role="radiogroup" aria-label="État de la fiche">${etats}</div><button class="bouton second" data-action="fiche-modifier" data-slug="${n(slug)}">Modifier</button></div></div>
+    </header>
+    <div class="k-fiche ${sommaire.length > 1 ? 'avec-sommaire' : ''}">
+      ${sommaire.length > 1 ? `<nav class="k-sommaire" aria-label="Sommaire"><h3>Sommaire</h3>${sommaire.map((s) => `<a href="#" data-ancre="${s.ancre}">${n(s.titre)}</a>`).join('')}</nav>` : ''}
+      <article class="contenu-fiche">${rendreMarkdown(f.contenu) || '<p class="doux">Fiche vide. Clique sur Modifier pour la rédiger.</p>'}</article>
+      <aside class="k-cote">
+        <section><h3>Sources <small>${sources.length}</small></h3>${sources.map(ligneSource).join('') || '<p class="doux petit">Aucune source.</p>'}</section>
+        ${lies.length ? `<section><h3>Demandes liées</h3><div class="sujets-lies">${lies.map((d) => puceNumevo(d, true)).join('')}</div></section>` : ''}
+        ${citeePar.length ? `<section><h3>Citée par</h3>${citeePar.map((x) => `<a class="k-lien-fiche" href="#fiche/${n(x.slug)}">${n(x.titre)}<small>${n(x.domaine)}</small></a>`).join('')}</section>` : ''}
+        ${decs.length ? `<section><h3>Décisions liées</h3><div class="pile-decisions">${decs.map((x) => carteDecision(x, { avecSujet: false })).join('')}</div></section>` : ''}
+        ${versions.length ? `<details class="k-replie"><summary>Historique <small>${versions.length}</small></summary>${versions.map((v) => `<div class="version"><b>v${v.version}</b> ${n(ilYA(v.cree_le))}${v.motif ? ` <span class="doux">${n(v.motif)}</span>` : ''}</div>`).join('')}</details>` : ''}
       </aside>
     </div>`;
 }
 function vueGlossaire() {
   const termes = (etat.glossaire || []).slice().sort((a, b) => a.terme.localeCompare(b.terme, 'fr'));
-  return `${entete('Glossaire', `${termes.length} terme${termes.length > 1 ? 's' : ''}`, '<label class="filtre-texte">Filtrer<input type="search" id="filtre-glossaire" autocomplete="off" aria-label="Filtrer le glossaire"></label>')}
-    <section class="carte bloc glossaire">${termes.map((t) => `<div class="terme" data-texte="${n(`${t.terme} ${(t.synonymes || []).join(' ')} ${t.definition} ${t.domaine || ''}`.toLowerCase())}"><dt>${n(t.terme)}${(t.synonymes || []).length ? ` <small class="doux">(${n(t.synonymes.join(', '))})</small>` : ''}</dt><dd>${n(t.definition)}${t.domaine ? ` <span class="cle">${n(t.domaine)}</span>` : ''}${t.fiche_slug ? ` <a class="lien-fiche" href="#fiche/${n(t.fiche_slug)}">Fiche</a>` : ''}</dd></div>`).join('') || '<p class="doux">Aucun terme.</p>'}</section>
-    <section class="carte bloc"><h2>Ajouter un terme</h2><form class="ajout-question" data-form="terme"><input type="text" name="terme" placeholder="Terme ou sigle" aria-label="Terme" required autocomplete="off"><input type="text" name="definition" placeholder="Définition" aria-label="Définition" required autocomplete="off" style="flex:3 1 20em"><button class="bouton second" type="submit">Ajouter</button></form></section>`;
+  const lettre = (t) => { const l = t.terme.normalize('NFD').replace(/[̀-ͯ]/g, '').charAt(0).toUpperCase(); return /[A-Z]/.test(l) ? l : '#'; };
+  const lettres = [...new Set(termes.map(lettre))];
+  const titres = new Map((etat.fiches || []).map((f) => [f.slug, f.titre]));
+  const ajout = `<form class="k-form" data-form="terme"><label>Terme ou sigle<input type="text" name="terme" required autocomplete="off"></label><label>Définition<textarea name="definition" rows="3" required></textarea></label><button class="bouton" type="submit">Ajouter</button></form>`;
+  return `${enteteK('Glossaire', [`<b>${termes.length}</b> termes`], { recherche: { id: 'filtre-glossaire', texte: 'Filtrer le glossaire' }, actions: menuK('Ajouter un terme', ajout, { principal: true }) })}
+    <nav class="k-alphabet" aria-label="Lettres">${lettres.map((l) => `<a href="#" data-ancre="lettre-${l}">${l}</a>`).join('')}</nav>
+    <div class="k-colonne glossaire">
+      ${lettres.map((l) => `<section class="k-groupe k-lettre" id="lettre-${l}"><h2 class="k-grande-lettre">${l}</h2><dl class="k-termes">${termes.filter((t) => lettre(t) === l).map((t) => `<div class="terme" data-texte="${n(`${t.terme} ${(t.synonymes || []).join(' ')} ${t.definition} ${t.domaine || ''}`.toLowerCase())}"><dt>${n(t.terme)}${(t.synonymes || []).length ? `<small>${n(t.synonymes.join(', '))}</small>` : ''}</dt><dd>${n(t.definition)}<span class="k-terme-meta">${t.domaine ? `<span>${n(t.domaine)}</span>` : ''}${t.fiche_slug ? `<a href="#fiche/${n(t.fiche_slug)}">${n(titres.get(t.fiche_slug) || 'Fiche')}</a>` : ''}</span></dd></div>`).join('')}</dl></section>`).join('') || '<p class="vide">Aucun terme.</p>'}
+      <p class="vide k-aucun" hidden>Aucun terme ne correspond.</p>
+    </div>`;
 }
 
 // ---------- Bibliothèque de documents ----------
 
 const EXTRACTIONS = { ok: 'Texte lu', partielle: 'Lu en partie', description_a_faire: 'Description à faire', echec: 'Illisible' };
 function tailleLisible(o) { if (!o) return ''; if (o < 1024 * 1024) return `${Math.max(1, Math.round(o / 1024))} Ko`; return `${(o / 1024 / 1024).toFixed(1).replace('.', ',')} Mo`; }
+function formatDoc(doc) {
+  if (doc.lien && !doc.chemin) return 'lien';
+  const ext = (String(doc.nom).match(/\.([a-z0-9]+)$/i) || [, ''])[1].toLowerCase();
+  if (ext === 'pdf') return 'pdf';
+  if (/^pptx?$/.test(ext)) return 'ppt';
+  if (/^docx?$/.test(ext)) return 'doc';
+  if (/^xls[xm]?$|^csv$/.test(ext)) return 'xls';
+  if (/^(png|jpe?g|gif|webp|svg)$/.test(ext)) return 'img';
+  return ext || 'doc';
+}
+function nomSansExtension(nom) { return String(nom).replace(/\.[a-z0-9]{2,4}$/i, ''); }
 function ligneDocument(doc) {
   const lies = (doc.sujets || []).map((id) => etat.demandes.find((d) => d.id === id)).filter(Boolean);
   return `<div class="document ${doc.statut === 'remplace' ? 'remplace' : ''}"><div class="doc-nom"><b>${n(doc.nom)}</b><div class="meta">${[doc.type_doc, doc.filiale, doc.domaine, doc.date_doc ? jourCourt(doc.date_doc) : '', tailleLisible(doc.taille)].filter(Boolean).map((x) => `<span>${n(x)}</span>`).join('')}${!doc.classe ? '<span class="a-classer">À classer</span>' : ''}<span class="extraction ${n(doc.extraction)}">${n(EXTRACTIONS[doc.extraction] || doc.extraction)}</span>${doc.statut === 'remplace' ? '<span>Remplacé</span>' : ''}</div>${doc.resume ? `<p class="doux">${n(doc.resume)}</p>` : ''}${lies.length ? `<div class="sujets-lies">${lies.map((d) => puceNumevo(d, true)).join('')}</div>` : ''}</div>
     <div class="doc-actions">${doc.chemin ? `<button class="bouton second petit" data-action="doc-ouvrir" data-doc="${doc.id}">Ouvrir</button>` : ''}${doc.lien ? `<a class="bouton second petit" href="${n(doc.lien)}" target="_blank" rel="noopener">Ouvrir le lien</a>` : ''}<a class="bouton second petit" href="#document/${doc.id}">Texte</a></div></div>`;
 }
+function ligneDocK(doc) {
+  const f = formatDoc(doc);
+  return `<div class="k-ligne k-doc ${doc.statut === 'remplace' ? 'remplace' : ''}" data-texte="${n(`${doc.nom} ${doc.resume || ''} ${doc.type_doc || ''} ${doc.domaine || ''}`.toLowerCase())}">
+    <span class="k-format f-${f}">${f === 'lien' ? 'Lien' : f.toUpperCase()}</span>
+    <a class="k-doc-nom" href="#document/${doc.id}"><span class="k-nom">${n(nomSansExtension(doc.nom))}</span><span class="k-resume">${n(doc.resume || doc.description || '')}</span></a>
+    <span class="k-col">${n(doc.type_doc || '')}</span><span class="k-col">${n(doc.filiale || '')}</span><span class="k-col k-date">${doc.date_doc ? n(jourCourt(doc.date_doc)) : ''}</span>
+    <span class="k-doc-etat">${!doc.classe ? '<i class="k-pastille">À classer</i>' : ''}${doc.extraction === 'description_a_faire' && !doc.description ? '<i class="k-pastille">À décrire</i>' : doc.extraction === 'partielle' ? '<i class="k-pastille douce" title="Une partie du contenu (images) n\'a pas pu être lue">Partiel</i>' : ''}${doc.statut === 'remplace' ? '<i class="k-pastille douce">Remplacé</i>' : ''}</span>
+    <span class="k-doc-actions">${doc.chemin ? `<button class="bouton second petit" data-action="doc-ouvrir" data-doc="${doc.id}">Ouvrir</button>` : ''}${doc.lien ? `<a class="bouton second petit" href="${n(doc.lien)}" target="_blank" rel="noopener">Ouvrir</a>` : ''}</span></div>`;
+}
 function vueDocuments() {
-  const tous = (etat.documents || []).slice().sort((a, b) => String(b.cree_le).localeCompare(String(a.cree_le)));
-  const filtre = etat.filtreDocs || 'actifs';
-  const filtres = { actifs: ['Tous', (d) => d.statut === 'actif'], classer: ['À classer', (d) => d.statut === 'actif' && !d.classe], decrire: ['Description à faire', (d) => d.extraction === 'description_a_faire' && !d.description], remplaces: ['Remplacés', (d) => d.statut === 'remplace'] };
-  const liste = tous.filter(filtres[filtre][1]);
+  const tous = (etat.documents || []).slice().sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr', { numeric: true }));
+  const actifs = tous.filter((d) => d.statut === 'actif');
+  const fac = etat.facettesDocs || {};
+  const statuts = { tous: ['Tous', (d) => d.statut === 'actif'], classer: ['À classer', (d) => d.statut === 'actif' && !d.classe], decrire: ['À décrire', (d) => d.statut === 'actif' && d.extraction === 'description_a_faire' && !d.description], remplaces: ['Remplacés', (d) => d.statut === 'remplace'] };
+  const statut = statuts[fac.statut] ? fac.statut : 'tous';
+  const pool = tous.filter(statuts[statut][1]);
+  const liste = pool.filter((d) => (!fac.type || d.type_doc === fac.type) && (!fac.domaine || d.domaine === fac.domaine) && (!fac.filiale || d.filiale === fac.filiale));
+  const facette = (cle, titre) => {
+    const valeurs = [...new Set(pool.map((d) => d[cle === 'type' ? 'type_doc' : cle]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+    if (!valeurs.length) return '';
+    return `<h3>${titre}</h3>${valeurs.map((v) => entreeRail(n(v), pool.filter((d) => d[cle === 'type' ? 'type_doc' : cle] === v).length, fac[cle] === v, `data-action="docs-facette" data-cle="${cle}" data-valeur="${n(v)}"`)).join('')}`;
+  };
   const resultats = etat.resultatsDocs;
-  return `${entete('Documents', `${tous.filter((d) => d.statut === 'actif').length} documents actifs`)}
-    <section class="carte bloc depot"><label class="zone-depot" id="zone-depot"><input type="file" id="fichiers-docs" multiple accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.txt,.md,.csv,.png,.jpg,.jpeg,.gif,.webp,.svg"><b>Déposer des documents</b><span class="doux">PDF, Word, PowerPoint, Excel, images. Glisse-les ici ou clique pour choisir.</span></label>
-      <form class="ajout-question" data-form="doc-lien"><input type="text" name="nom" placeholder="Nom du tableau Miro ou de la page" aria-label="Nom du lien" required autocomplete="off"><input type="url" name="lien" placeholder="Adresse" aria-label="Adresse du lien" required autocomplete="off" style="flex:2 1 16em"><button class="bouton second" type="submit">Ajouter le lien</button></form>
-      <div id="journal-docs" class="journal-docs" aria-live="polite"></div></section>
-    <section class="carte bloc"><form class="recherche-docs" data-form="doc-recherche"><input type="search" name="q" placeholder="Chercher dans le texte des documents" aria-label="Chercher dans les documents" value="${n(etat.texteRechercheDocs || '')}" autocomplete="off"><button class="bouton" type="submit">Chercher</button></form>
-      ${resultats ? `<div class="resultats-docs">${resultats.length ? resultats.map((r) => `<a class="resultat-doc" href="#document/${r.document_id}"><b>${n(r.nom)}</b><small class="doux">${n(r.repere || '')}</small><p>${n(r.extrait).replace(/«/g, '<mark>').replace(/»/g, '</mark>')}</p></a>`).join('') : '<p class="doux">Aucun passage ne correspond.</p>'}</div>` : ''}</section>
-    <div class="filtres-docs">${Object.entries(filtres).map(([k, [lib, f]]) => `<button class="groupe ${filtre === k ? 'actif' : ''}" data-action="docs-filtre" data-filtre="${k}">${lib} <small>${tous.filter(f).length}</small></button>`).join('')}</div>
-    <section class="carte bloc pile-docs">${liste.map(ligneDocument).join('') || '<p class="doux">Aucun document.</p>'}</section>`;
+  const lien = `<form class="k-form" data-form="doc-lien"><label>Nom<input type="text" name="nom" placeholder="Tableau Miro Tarifs" required autocomplete="off"></label><label>Adresse<input type="url" name="lien" required autocomplete="off"></label><button class="bouton" type="submit">Ajouter le lien</button></form>`;
+  const filtresActifs = ['type', 'domaine', 'filiale'].filter((k) => fac[k]);
+  return `${enteteK('Documents', [`<b>${actifs.length}</b> documents`, actifs.filter((d) => !d.classe).length ? `${actifs.filter((d) => !d.classe).length} à classer` : ''], { actions: `${menuK('Ajouter un lien', lien)}<label class="bouton k-fichier"><input type="file" id="fichiers-docs" multiple accept=".pdf,.docx,.pptx,.xlsx,.xlsm,.txt,.md,.csv,.png,.jpg,.jpeg,.gif,.webp,.svg">Déposer des fichiers</label>` })}
+    <div id="journal-docs" class="journal-docs k-journal" aria-live="polite"></div>
+    <div class="k-cadre">
+      <nav class="k-rail" aria-label="Filtres">
+        ${Object.entries(statuts).map(([k, [lib, f]]) => { const c = tous.filter(f).length; return k === 'tous' || c ? entreeRail(lib, c, statut === k, `data-action="docs-facette" data-cle="statut" data-valeur="${k}"`) : ''; }).join('')}
+        ${facette('type', 'Type')}${facette('domaine', 'Domaine')}${facette('filiale', 'Filiale')}
+      </nav>
+      <div class="k-principal">
+        <form class="k-recherche-docs" data-form="doc-recherche"><label class="k-cherche large">${icone('loupe')}<input type="search" name="q" id="filtre-docs" placeholder="Filtrer par nom, ou Entrée pour chercher dans le texte des documents" aria-label="Chercher dans les documents" value="${n(etat.texteRechercheDocs || '')}" autocomplete="off"></label></form>
+        ${resultats ? `<section class="k-resultats"><div class="k-resultats-tete"><h2 class="k-groupe-titre">Passages trouvés pour « ${n(etat.texteRechercheDocs)} » <small>${resultats.length}</small></h2><button class="lien-bouton" data-action="docs-effacer">Effacer</button></div>${resultats.length ? resultats.map((r) => `<a class="resultat-doc" href="#document/${r.document_id}"><b>${n(nomSansExtension(r.nom))}</b><small class="doux">${n(r.repere || '')}</small><p>${n(r.extrait).replace(/«/g, '<mark>').replace(/»/g, '</mark>')}</p></a>`).join('') : '<p class="doux">Aucun passage ne correspond.</p>'}</section>` : ''}
+        ${filtresActifs.length ? `<div class="k-puces">${filtresActifs.map((k) => `<button class="k-puce" data-action="docs-facette" data-cle="${k}" data-valeur="${n(fac[k])}">${n(fac[k])} <span aria-hidden="true">×</span></button>`).join('')}</div>` : ''}
+        <div class="k-tableau-docs"><div class="k-entetes"><span></span><span>Nom</span><span>Type</span><span>Filiale</span><span>Date</span><span></span><span></span></div>
+        <div class="k-liste">${liste.map(ligneDocK).join('') || '<p class="doux" style="padding:14px">Aucun document.</p>'}</div></div>
+        <p class="vide k-aucun" hidden>Aucun document ne correspond. Appuie sur Entrée pour chercher dans leur texte.</p>
+      </div>
+    </div>
+    <div class="k-depot-voile" aria-hidden="true"><div>Dépose les fichiers pour les ajouter à la bibliothèque</div></div>`;
 }
 async function panneauDocument(id) {
   const doc = (etat.documents || []).find((d) => d.id === id);
@@ -1003,8 +1104,12 @@ async function panneauDocument(id) {
   let passages = [];
   try { passages = await verifier(base.from('atlas_doc_passages').select('ordre,repere,texte').eq('document_id', id).order('ordre'), 'Lecture du texte'); } catch (e) { bulle(e.message, true); }
   if (location.hash !== `#document/${id}`) return;
-  ouvrirPanneau(`<div class="panneau-tete"><div class="gros"><h2>${n(doc.nom)}</h2></div><button class="bouton second" data-action="fermer">Fermer</button></div>
-    <div class="section">${ligneDocument(doc)}</div>
+  const liesDoc = (doc.sujets || []).map((x) => etat.demandes.find((d) => d.id === x)).filter(Boolean);
+  const f = formatDoc(doc);
+  const infos = [['Type', doc.type_doc], ['Domaine', doc.domaine], ['Filiale', doc.filiale], ['Date', doc.date_doc ? jourCourt(doc.date_doc) : ''], ['Taille', tailleLisible(doc.taille)], ['Lecture', EXTRACTIONS[doc.extraction] || doc.extraction]].filter(([, v]) => v);
+  ouvrirPanneau(`<div class="panneau-tete"><div class="gros k-doc-tete"><span class="k-format f-${f}">${f === 'lien' ? 'Lien' : f.toUpperCase()}</span><div><h2>${n(nomSansExtension(doc.nom))}</h2>${doc.resume ? `<p class="doux">${n(doc.resume)}</p>` : ''}</div></div><div class="boutons">${doc.chemin ? `<button class="bouton" data-action="doc-ouvrir" data-doc="${doc.id}">Ouvrir le fichier</button>` : ''}${doc.lien ? `<a class="bouton" href="${n(doc.lien)}" target="_blank" rel="noopener">Ouvrir le lien</a>` : ''}<button class="bouton second" data-action="fermer">Fermer</button></div></div>
+    <dl class="k-infos">${infos.map(([k, v]) => `<div><dt>${k}</dt><dd>${n(v)}</dd></div>`).join('')}${!doc.classe ? '<div><dt>Classement</dt><dd><i class="k-pastille">À classer</i></dd></div>' : ''}${doc.statut === 'remplace' ? '<div><dt>Statut</dt><dd>Remplacé par une version plus récente</dd></div>' : ''}</dl>
+    ${liesDoc.length ? `<div class="section"><h3>Demandes liées</h3><div class="sujets-lies">${liesDoc.map((d) => puceNumevo(d, true)).join('')}</div></div>` : ''}
     ${doc.description ? `<div class="section"><h3>Description</h3><div class="carte contenu-fiche">${rendreMarkdown(doc.description)}</div></div>` : (doc.extraction === 'description_a_faire' ? '<div class="section"><p class="marque gel">Ce document n\'a pas de texte lisible. Montre-le à Claude dans une conversation pour qu\'il en écrive la description.</p></div>' : '')}
     <div class="section"><h3>Texte extrait <small>${passages.length} passage${passages.length > 1 ? 's' : ''}</small></h3>${passages.map((x) => `<div class="passage"><small class="doux">${n(x.repere || '')}</small><pre>${n(x.texte)}</pre></div>`).join('') || '<p class="doux">Aucun texte.</p>'}</div>`);
 }
@@ -1044,7 +1149,7 @@ function filialesCas() {
   if (typeof l === 'string') { try { l = JSON.parse(l); } catch (e) { l = l.split(','); } }
   return (Array.isArray(l) && l.length ? l : ['Sider', 'Bricodeal', 'MPS']).map((x) => String(x).trim()).filter(Boolean);
 }
-const normaliser = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const normaliser = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 function cleCas(c) { return c.code ? c.code.trim() : `x:${normaliser(`${c.macro_process || ''} ${c.process || ''} ${c.libelle} ${c.lead || ''}`).replace(/ /g, '-')}`; }
 function descriptionFiliale(cas, filiale) { return (etat.casFiliales || []).find((x) => x.cas_id === cas.id && x.filiale === filiale); }
 function libelleCas(c) { return `${c.code ? `${c.code} ` : ''}${c.libelle}`; }
@@ -1055,21 +1160,27 @@ function vueCas() {
   const choix = etat.filtreMacro && macros.includes(etat.filtreMacro) ? etat.filtreMacro : null;
   const obsPar = new Map();
   for (const o of etat.observations || []) if (o.cas_id) obsPar.set(o.cas_id, (obsPar.get(o.cas_id) || 0) + 1);
-  const decrits = actifs.filter((c) => filiales.some((f) => { const d = descriptionFiliale(c, f); return d && d.pratique; })).length;
+  const estDecrit = (c) => filiales.some((f) => { const d = descriptionFiliale(c, f); return d && d.pratique; });
+  const decrits = actifs.filter(estDecrit).length;
   const version = (etat.versionsRegistre || [])[0];
+  const libMacro = (mp) => (actifs.find((c) => (c.macro_process || 'Sans macro process') === mp && c.macro_libelle) || {}).macro_libelle || '';
   const groupe = (mp) => {
     const cas = actifs.filter((c) => (c.macro_process || 'Sans macro process') === mp);
-    const libMacro = (cas.find((c) => c.macro_libelle) || {}).macro_libelle || '';
-    const procs = [...new Set(cas.map((c) => c.process || 'Process non défini'))];
-    return `<section class="carte bloc macro"><h2>${n(mp)}${libMacro ? ` <small class="doux">${n(libMacro)}</small>` : ''}</h2>${procs.map((pr) => `<h3 class="process">${n(pr)}</h3>${cas.filter((c) => (c.process || 'Process non défini') === pr).map((c) => `<a class="ligne-cas" href="#cas/${c.id}" data-texte="${n(normaliser(`${c.code || ''} ${c.libelle} ${c.lead || ''} ${pr}`))}"><span class="code">${n(c.code || '')}</span><span class="lib">${n(c.libelle)}</span><span class="lead">${n(c.lead || '')}</span><span class="couverture">${filiales.map((f) => { const d = descriptionFiliale(c, f); return `<i class="${d && d.pratique ? (d.fiabilite === 'constate' ? 'plein' : 'demi') : ''}" title="${n(f)}">${n(f.slice(0, 1))}</i>`; }).join('')}</span><span class="obs">${obsPar.get(c.id) ? `${obsPar.get(c.id)} obs.` : ''}</span></a>`).join('')}`).join('')}</section>`;
+    const procs = [...new Set(cas.map((c) => c.process || 'Process non défini'))].sort((a, b) => (a === 'Process non défini') - (b === 'Process non défini') || a.localeCompare(b, 'fr', { numeric: true }));
+    return `<section class="k-groupe macro"><h2 class="k-groupe-titre"><span class="k-mp">${n(mp)}</span> ${n(libMacro(mp))} <small>${cas.length}</small></h2><div class="k-liste">${procs.map((pr) => `<div class="k-process"><h3 class="process">${n(pr)}</h3>${cas.filter((c) => (c.process || 'Process non défini') === pr).sort((a, b) => String(a.code || '~').localeCompare(String(b.code || '~'), 'fr', { numeric: true })).map((c) => `<a class="k-ligne ligne-cas" href="#cas/${c.id}" data-texte="${n(normaliser(`${c.code || ''} ${c.libelle} ${c.lead || ''} ${pr}`))}"><span class="code">${n(c.code || '')}</span><span class="k-nom">${n(c.libelle)}</span><span class="k-col">${n(c.lead || '')}</span><span class="couverture">${estDecrit(c) ? filiales.map((f) => { const d = descriptionFiliale(c, f); return `<i class="${d && d.pratique ? (d.fiabilite === 'constate' ? 'plein' : 'demi') : ''}" title="${n(f)}">${n(f.slice(0, 1))}</i>`; }).join('') : ''}</span><span class="obs">${obsPar.get(c.id) ? `${obsPar.get(c.id)} obs.` : ''}</span></a>`).join('')}</div>`).join('')}</div></section>`;
   };
-  return `${entete('Cas d\'usage', `${actifs.length} cas d'usage, ${decrits} décrits pour au moins une filiale${version ? `. Registre : ${version.libelle}` : ''}`, '<label class="filtre-texte">Filtrer<input type="search" id="filtre-cas" autocomplete="off" aria-label="Filtrer les cas d\'usage"></label>')}
-    <div class="filtres-docs">${['Tous', ...macros].map((m) => `<button class="groupe ${(m === 'Tous' && !choix) || m === choix ? 'actif' : ''}" data-action="cas-macro" data-macro="${n(m)}">${n(m)}</button>`).join('')}</div>
-    <p class="legende-cas doux">${filiales.map((f) => `<b>${n(f.slice(0, 1))}</b> ${n(f)}`).join(', ')}. Plein : constaté. Pâle : à confirmer.</p>
-    ${actifs.length ? (choix ? [choix] : macros).map(groupe).join('') : '<p class="vide">Le registre n\'est pas encore importé.</p>'}
-    <section class="carte bloc"><h2>Importer une version du registre</h2><p class="doux">Fichier Excel du registre des cas d'usage. Les cas sont reconnus par leur identifiant, ou à défaut par leur libellé : les nouveaux sont ajoutés, les modifiés gardent leur historique, les disparus sont marqués retirés.</p>
-      <label class="zone-depot petite"><input type="file" id="fichier-registre" accept=".xlsx,.xlsm"><b>Choisir le fichier Excel</b></label>
-      <div id="apercu-registre">${etat.apercuRegistre ? apercuRegistre() : ''}</div></section>`;
+  const registre = `<p class="doux petit">Fichier Excel du registre. Les nouveaux cas sont ajoutés, les modifiés gardent leur historique, les disparus sont marqués retirés.</p><label class="bouton second k-fichier"><input type="file" id="fichier-registre" accept=".xlsx,.xlsm">Choisir le fichier Excel</label>`;
+  return `${enteteK('Cas d\'usage', [`<b>${actifs.length}</b> cas d'usage`, `${decrits} décrit${decrits > 1 ? 's' : ''} pour une filiale au moins`, version ? `registre « ${n(version.libelle)} »` : ''], { recherche: { id: 'filtre-cas', texte: 'Filtrer les cas d\'usage' }, actions: menuK('Nouvelle version du registre', registre, { id: 'menu-registre' }) })}
+    <div id="apercu-registre">${etat.apercuRegistre ? apercuRegistre() : ''}</div>
+    ${actifs.length ? `<div class="k-cadre">
+      <nav class="k-rail" aria-label="Macro-processus">
+        ${entreeRail('Tous', actifs.length, !choix, 'data-action="cas-macro" data-macro="Tous"')}
+        <h3>Macro-processus</h3>
+        ${macros.map((m) => entreeRail(`<b class="k-mp">${n(m)}</b> <span class="k-rail-lib">${n(libMacro(m))}</span>`, actifs.filter((c) => (c.macro_process || 'Sans macro process') === m).length, m === choix, `data-action="cas-macro" data-macro="${n(m)}" title="${n(`${m} ${libMacro(m)}`)}"`)).join('')}
+        ${decrits ? `<p class="k-legende">${filiales.map((f) => `<b>${n(f.slice(0, 1))}</b> ${n(f)}`).join('<br>')}<br><i class="k-plein"></i> constaté, <i class="k-demi"></i> à confirmer</p>` : `<p class="k-legende">Ouvre un cas pour décrire comment chaque filiale le pratique.</p>`}
+      </nav>
+      <div class="k-principal">${(choix ? [choix] : macros).map(groupe).join('')}<p class="vide k-aucun" hidden>Aucun cas d'usage ne correspond.</p></div>
+    </div>` : '<p class="vide">Le registre n\'est pas encore importé. Utilise « Nouvelle version du registre ».</p>'}`;
 }
 /** Lit les lignes du registre dans un classeur : repère la ligne d'en-tête et les colonnes par leur nom. */
 function lireRegistre(feuilles) {
@@ -1186,14 +1297,19 @@ function vueCarnet() {
   const aRattacher = obs.filter((o) => !o.cas_id).length;
   const services = [...new Set(obs.map((o) => o.service).filter(Boolean))];
   const immersions = [...new Set(obs.map((o) => o.immersion).filter(Boolean))];
-  return `${entete('Carnet d\'immersion', `${obs.length} observation${obs.length > 1 ? 's' : ''}${aRattacher ? `, ${aRattacher} à rattacher` : ''}`)}
+  const parJour = new Map();
+  for (const o of obs) { const k = o.date_obs || ''; if (!parJour.has(k)) parJour.set(k, []); parJour.get(k).push(o); }
+  return `${enteteK('Carnet d\'immersion', [`<b>${obs.length}</b> observation${obs.length > 1 ? 's' : ''}`, aRattacher ? `${aRattacher} à rattacher à un cas d'usage` : ''])}
     ${datalistCas()}<datalist id="liste-services">${services.map((x) => `<option value="${n(x)}">`).join('')}</datalist><datalist id="liste-immersions">${immersions.map((x) => `<option value="${n(x)}">`).join('')}</datalist>
-    <section class="carte bloc"><form class="saisie-observation" data-form="observation">
-      <div class="ligne"><input type="date" name="date" value="${aujourdhui()}" aria-label="Date"><select name="filiale" aria-label="Filiale">${filiales.map((f) => `<option ${etat.derniereFiliale === f ? 'selected' : ''}>${n(f)}</option>`).join('')}</select><input type="text" name="service" list="liste-services" placeholder="Service" aria-label="Service" value="${n(etat.dernierService || '')}" autocomplete="off"><input type="text" name="immersion" list="liste-immersions" placeholder="Immersion (facultatif)" aria-label="Immersion" value="${n(etat.derniereImmersion || '')}" autocomplete="off"></div>
+    <div class="k-colonne">
+    <section class="k-saisie"><form class="saisie-observation" data-form="observation">
       <textarea name="texte" rows="3" placeholder="Ce que tu observes : la tâche, l'outil, le contournement, la règle implicite" aria-label="Observation" required></textarea>
-      <div class="ligne"><input type="text" name="cas" list="liste-cas" placeholder="Cas d'usage (facultatif, je peux le rattacher ensuite)" aria-label="Cas d'usage" autocomplete="off"><button class="bouton" type="submit">Noter</button></div></form></section>
-    <section class="carte bloc pile-obs">${obs.map(ligneObservation).join('') || '<p class="doux">Aucune observation.</p>'}</section>`;
+      <div class="ligne"><input type="date" name="date" value="${aujourdhui()}" aria-label="Date"><select name="filiale" aria-label="Filiale">${filiales.map((f) => `<option ${etat.derniereFiliale === f ? 'selected' : ''}>${n(f)}</option>`).join('')}</select><input type="text" name="service" list="liste-services" placeholder="Service" aria-label="Service" value="${n(etat.dernierService || '')}" autocomplete="off"><input type="text" name="immersion" list="liste-immersions" placeholder="Immersion" aria-label="Immersion" value="${n(etat.derniereImmersion || '')}" autocomplete="off"></div>
+      <div class="ligne"><input type="text" name="cas" list="liste-cas" placeholder="Cas d'usage, facultatif" aria-label="Cas d'usage" autocomplete="off"><button class="bouton" type="submit">Noter</button></div></form></section>
+    ${obs.length ? [...parJour].map(([j, l]) => `<section class="k-groupe"><h2 class="k-groupe-titre">${j ? n(new Date(`${j}T12:00:00`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })) : 'Sans date'} <small>${l.length}</small></h2><div class="k-liste pile-obs">${l.map(ligneObservation).join('')}</div></section>`).join('') : '<p class="vide">Le carnet est vide. Chaque observation notée pendant une immersion apparaîtra ici, prête à être rattachée à un cas d\'usage.</p>'}
+    </div>`;
 }
+
 async function enregistrerCasFiliale(casId, filiale, champ, valeur) {
   const existant = descriptionFiliale({ id: casId }, filiale);
   const modif = { [champ]: valeur || (champ === 'fiabilite' ? 'a_confirmer' : null), maj_le: new Date().toISOString() };
@@ -2406,15 +2522,28 @@ function router() {
   window.scrollTo(0, 0);
 }
 
+/** Filtre en direct les listes de l'espace Connaissance, et masque les groupes devenus vides. */
+function filtrerK(id, valeur) {
+  const q = id === 'filtre-cas' ? normaliser(valeur) : valeur.trim().toLowerCase();
+  const ligne = { 'filtre-fiches': '.k-ligne-fiche', 'filtre-glossaire': '.glossaire .terme', 'filtre-cas': '.ligne-cas', 'filtre-decisions': '.pile-decisions .decision', 'filtre-docs': '.k-doc' }[id];
+  let visibles = 0;
+  document.querySelectorAll(ligne).forEach((el) => { el.hidden = Boolean(q) && !(el.dataset.texte || '').includes(q); if (!el.hidden) visibles++; });
+  document.querySelectorAll('.k-process').forEach((p) => { p.hidden = Boolean(q) && !p.querySelector('.ligne-cas:not([hidden])'); });
+  document.querySelectorAll('.k-groupe, .k-bandeau').forEach((g) => { g.hidden = Boolean(q) && !g.querySelector(`${ligne}:not([hidden])`); });
+  document.querySelectorAll('.k-recentes').forEach((r) => { r.hidden = Boolean(q); });
+  document.querySelectorAll('.k-aucun').forEach((a) => { a.hidden = !q || visibles > 0; });
+}
+
 // ---------- Événements ----------
 
-document.addEventListener('dragover', (e) => { const z = e.target.closest && e.target.closest('#zone-depot'); if (z) { e.preventDefault(); z.classList.add('survol'); } });
-document.addEventListener('dragleave', (e) => { const z = e.target.closest && e.target.closest('#zone-depot'); if (z) z.classList.remove('survol'); });
+const surDocuments = () => location.hash.startsWith('#documents') || location.hash.startsWith('#document/');
+const contientFichiers = (e) => e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+document.addEventListener('dragover', (e) => { if (!surDocuments() || !contientFichiers(e)) return; e.preventDefault(); document.body.classList.add('k-depot-actif'); });
+document.addEventListener('dragleave', (e) => { if (!e.relatedTarget || e.relatedTarget === document.documentElement) document.body.classList.remove('k-depot-actif'); });
 document.addEventListener('drop', (e) => {
-  const z = e.target.closest && e.target.closest('#zone-depot');
-  if (!z) return;
+  if (!surDocuments() || !contientFichiers(e)) return;
   e.preventDefault();
-  z.classList.remove('survol');
+  document.body.classList.remove('k-depot-actif');
   const fichiers = [...e.dataTransfer.files];
   if (fichiers.length) tenter(() => deposerFichiers(fichiers));
 });
@@ -2427,6 +2556,14 @@ document.addEventListener('click', (evenement) => {
     if (s) { s.scrollIntoView({ behavior: 'smooth', block: 'center' }); s.classList.add('eclaire'); setTimeout(() => s.classList.remove('eclaire'), 1600); }
     return;
   }
+  const ancre = cible.closest && cible.closest('[data-ancre]');
+  if (ancre) {
+    evenement.preventDefault();
+    const s = document.getElementById(ancre.dataset.ancre);
+    if (s) window.scrollTo({ top: s.getBoundingClientRect().top + window.scrollY - 150, behavior: 'smooth' });
+    return;
+  }
+  document.querySelectorAll('details.k-menu[open]').forEach((m) => { if (!m.contains(cible)) m.open = false; });
   const action = cible.closest('[data-action]');
   if (action && action.tagName !== 'SELECT' && action.type !== 'checkbox') {
     evenement.preventDefault();
@@ -2577,7 +2714,9 @@ document.addEventListener('click', (evenement) => {
       'cas-macro': () => { etat.filtreMacro = action.dataset.macro === 'Tous' ? null : action.dataset.macro; dessinerFond(); },
       'registre-appliquer': () => appliquerRegistre(),
       'registre-annuler': () => { etat.apercuRegistre = null; dessinerFond(); },
-      'docs-filtre': () => { etat.filtreDocs = action.dataset.filtre; dessinerFond(); },
+      'docs-facette': () => { const f = { ...(etat.facettesDocs || {}) }; const { cle, valeur } = action.dataset; f[cle] = f[cle] === valeur && cle !== 'statut' ? null : valeur; if (cle === 'statut') { f.type = null; f.domaine = null; f.filiale = null; } etat.facettesDocs = f; dessinerFond(); },
+      'docs-effacer': () => { etat.resultatsDocs = null; etat.texteRechercheDocs = ''; dessinerFond(); },
+      'k-domaine': () => { evenement.preventDefault(); etat.filtreDomaine = action.dataset.domaine; if (!location.hash.startsWith('#encyclopedie')) location.hash = '#encyclopedie'; else { dessinerFond(); window.scrollTo(0, 0); } },
       'doc-ouvrir': async () => {
         const doc = etat.documents.find((x) => x.id === action.dataset.doc);
         if (!doc || !doc.chemin) return;
@@ -2917,6 +3056,7 @@ document.addEventListener('change', (evenement) => {
       const { lignes, entetesVus } = lireRegistre(await lireClasseur(fichier));
       etat.apercuRegistre = lignes.length ? { fichier: fichier.name, total: lignes.length, entetes: entetesVus, diff: comparerRegistre(lignes) } : { erreur: `Aucune colonne « Cas d'usage » trouvée dans ${fichier.name}.` };
       $('#apercu-registre').innerHTML = apercuRegistre();
+      if ($('#menu-registre')) $('#menu-registre').open = false;
     });
   } else if (el.dataset.cas && el.dataset.champ) {
     tenter(() => enregistrerCasFiliale(el.dataset.cas, el.dataset.filiale, el.dataset.champ, el.value.trim()));
@@ -2948,23 +3088,8 @@ document.addEventListener('input', (evenement) => {
     document.querySelectorAll('.choix-contrat .candidat').forEach((b) => { b.hidden = Boolean(q) && !b.dataset.texte.includes(q); });
     return;
   }
-  if (evenement.target.id === 'filtre-fiches' || evenement.target.id === 'filtre-glossaire') {
-    const q = evenement.target.value.trim().toLowerCase();
-    const sel = evenement.target.id === 'filtre-fiches' ? '.ligne-fiche' : '.glossaire .terme';
-    document.querySelectorAll(sel).forEach((el) => { el.hidden = Boolean(q) && !el.dataset.texte.includes(q); });
-    if (evenement.target.id === 'filtre-fiches') document.querySelectorAll('.domaine').forEach((c) => { c.hidden = Boolean(q) && !c.querySelector('.ligne-fiche:not([hidden])'); });
-    return;
-  }
-  if (evenement.target.id === 'filtre-cas') {
-    const q = normaliser(evenement.target.value);
-    document.querySelectorAll('.ligne-cas').forEach((el) => { el.hidden = Boolean(q) && !el.dataset.texte.includes(q); });
-    document.querySelectorAll('.macro .process').forEach((h) => { let x = h.nextElementSibling; let vis = false; while (x && x.classList.contains('ligne-cas')) { if (!x.hidden) vis = true; x = x.nextElementSibling; } h.hidden = !vis; });
-    document.querySelectorAll('.macro').forEach((m) => { m.hidden = Boolean(q) && !m.querySelector('.ligne-cas:not([hidden])'); });
-    return;
-  }
-  if (evenement.target.id === 'filtre-decisions') {
-    const q = evenement.target.value.trim().toLowerCase();
-    document.querySelectorAll('.pile-decisions .decision').forEach((el) => { el.hidden = Boolean(q) && !el.dataset.texte.includes(q); });
+  if (['filtre-fiches', 'filtre-glossaire', 'filtre-cas', 'filtre-decisions', 'filtre-docs'].includes(evenement.target.id)) {
+    filtrerK(evenement.target.id, evenement.target.value);
     return;
   }
   if (evenement.target.id !== 'recherche') return;

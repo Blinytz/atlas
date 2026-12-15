@@ -1,13 +1,13 @@
 // Rendu Markdown réduit pour les fiches de l'encyclopédie : titres, paragraphes, listes, tableaux,
 // citations, gras, italique, code, liens, renvois aux sources [^n] et liens vers d'autres fiches [[slug]].
-import { neutraliser as n } from './texte.js?v=61';
+import { neutraliser as n } from './texte.js?v=62';
 
 function enLigne(texte) {
   return n(texte)
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
-    .replace(/\[\^(\d+)\]/g, '<sup class="renvoi"><a href="#" data-source="$1">$1</a></sup>')
+    .replace(/(?:\[\^\d+\])+/g, (m) => `<sup class="renvoi">${[...m.matchAll(/\d+/g)].map((x) => `<a href="#" data-source="${x[0]}">${x[0]}</a>`).join('<span>,</span>')}</sup>`)
     .replace(/\[\[([a-z0-9-]+)(?:\|([^\]]+))?\]\]/g, (m, slug, libelle) => `<a class="lien-fiche" href="#fiche/${slug}">${libelle || slug}</a>`)
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
 }
@@ -20,7 +20,7 @@ export function rendreMarkdown(source) {
     const l = lignes[i];
     if (!l.trim()) { i++; continue; }
     const titre = l.match(/^(#{1,4})\s+(.*)$/);
-    if (titre) { const niv = Math.min(4, titre[1].length + 1); html.push(`<h${niv}>${enLigne(titre[2])}</h${niv}>`); i++; continue; }
+    if (titre) { const niv = Math.min(4, titre[1].length + 1); const ancre = titre[2].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); html.push(`<h${niv} id="s-${ancre}">${enLigne(titre[2])}</h${niv}>`); i++; continue; }
     if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lignes.length && /^\s*\|?\s*:?-{2,}/.test(lignes[i + 1])) {
       const cellules = (x) => x.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
       const tete = cellules(l);
