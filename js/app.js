@@ -1,11 +1,11 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=57';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=57';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=57';
-import { rendreMarkdown } from './markdown.js?v=57';
-import { extraireDocument, empreinteFichier } from './extraction.js?v=57';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=57';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=58';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=58';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=58';
+import { rendreMarkdown } from './markdown.js?v=58';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=58';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=58';
 
-const VERSION = '57';
+const VERSION = '58';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -270,7 +270,7 @@ async function ouvrirApplication() {
 
 async function charger() {
   const depuis = new Date(Date.now() - 10 * 86400000).toISOString();
-  const [reglages, tickets, sujets, liaisons, taches, recents, personnesConnues, derniersImports, lignesRoutine, derniersMots, decisions, questions, fiches, glossaire, documents] = await Promise.all([
+  const [reglages, tickets, sujets, liaisons, taches, recents, personnesConnues, derniersImports, lignesRoutine, derniersMots, decisions, questions, fiches, glossaire, documents, casUsage, casFiliales, observations, versionsRegistre] = await Promise.all([
     verifier(base.from('atlas_reglages').select('cle,valeur'), 'Lecture des réglages'),
     toutLire('atlas_tickets', COLONNES_TICKET, 'cle'),
     toutLire('atlas_sujets', '*', 'cree_le,id'),
@@ -286,6 +286,10 @@ async function charger() {
     toutLire('atlas_fiches', 'id,slug,titre,domaine,chapeau,etat,sujets,version,verifiee_le,maj_le', 'domaine,titre').catch(() => []),
     toutLire('atlas_glossaire', '*', 'terme').catch(() => []),
     toutLire('atlas_documents', '*', 'cree_le,id').catch(() => []),
+    toutLire('atlas_cas_usage', '*', 'macro_process,process,code,libelle,id').catch(() => []),
+    toutLire('atlas_cas_filiales', '*', 'cas_id,filiale').catch(() => []),
+    toutLire('atlas_observations', '*', 'date_obs,cree_le,id').catch(() => []),
+    verifier(base.from('atlas_registre_versions').select('*').order('cree_le', { ascending: false }).limit(5), 'Lecture des versions du registre').catch(() => []),
   ]);
   etat.dernierMot = new Map(derniersMots.map((x) => [x.ticket_cle, x.dernier]));
   etat.decisions = decisions;
@@ -293,6 +297,10 @@ async function charger() {
   etat.fiches = fiches;
   etat.glossaire = glossaire;
   etat.documents = documents;
+  etat.cas = casUsage;
+  etat.casFiliales = casFiliales;
+  etat.observations = observations;
+  etat.versionsRegistre = versionsRegistre;
   // Une routine = toutes les lignes écrites au même instant
   etat.routines = [];
   for (const l of lignesRoutine) {
@@ -408,7 +416,7 @@ function statutSuggere(d) {
 
 // ---------- Éléments communs ----------
 
-const ESPACE_CONNAISSANCE = ['encyclopedie', 'glossaire', 'documents', 'decisions'];
+const ESPACE_CONNAISSANCE = ['encyclopedie', 'glossaire', 'documents', 'decisions', 'cas', 'carnet'];
 function afficherNav(actif) {
   const r = aRegulariser();
   const total = new Set([...r.retards, ...r.sansCriticite, ...r.sansAction, ...r.statuts].map((t) => t.cle)).size;
@@ -426,7 +434,7 @@ function afficherNav(actif) {
       <span class="version">v${VERSION}</span>
     </div>
     <i class="saut" aria-hidden="true"></i>
-    <div class="onglets">${ESPACE_CONNAISSANCE.includes(actif) ? `${onglet('encyclopedie', 'Encyclopédie')}${onglet('glossaire', 'Glossaire')}${onglet('documents', 'Documents')}${onglet('decisions', 'Décisions')}` : `
+    <div class="onglets">${ESPACE_CONNAISSANCE.includes(actif) ? `${onglet('encyclopedie', 'Encyclopédie')}${onglet('glossaire', 'Glossaire')}${onglet('documents', 'Documents')}${onglet('decisions', 'Décisions')}${onglet('cas', 'Cas d\'usage')}${onglet('carnet', 'Carnet')}` : `
       ${onglet('aujourdhui', 'Aujourd\'hui')}${onglet('agenda', 'À venir')}${onglet('demandes', 'Demandes')}${onglet('tableau', 'Tableau')}${onglet('projets', 'Projets')}${onglet('interlocuteurs', 'Interlocuteurs')}${onglet('metier', 'Métier')}${onglet('suivis', 'Suivis')}${onglet('hors', 'Hors tickets')}${onglet('tickets', 'Tickets')}`}
     </div>`;
 }
@@ -977,6 +985,164 @@ async function deposerFichiers(fichiers) {
   const garde = zone ? zone.innerHTML : '';
   dessinerFond();
   if ($('#journal-docs')) $('#journal-docs').innerHTML = garde;
+}
+
+// ---------- Cas d'usage et carnet d'immersion ----------
+
+function filialesCas() {
+  let l = etat.reglages.filiales_cas;
+  if (typeof l === 'string') { try { l = JSON.parse(l); } catch (e) { l = l.split(','); } }
+  return (Array.isArray(l) && l.length ? l : ['Sider', 'Bricodeal', 'MPS']).map((x) => String(x).trim()).filter(Boolean);
+}
+const normaliser = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+function cleCas(c) { return c.code ? c.code.trim() : `x:${normaliser(`${c.macro_process || ''} ${c.process || ''} ${c.libelle} ${c.lead || ''}`).replace(/ /g, '-')}`; }
+function descriptionFiliale(cas, filiale) { return (etat.casFiliales || []).find((x) => x.cas_id === cas.id && x.filiale === filiale); }
+function libelleCas(c) { return `${c.code ? `${c.code} ` : ''}${c.libelle}`; }
+function vueCas() {
+  const filiales = filialesCas();
+  const actifs = (etat.cas || []).filter((c) => c.statut === 'actif');
+  const macros = [...new Set(actifs.map((c) => c.macro_process || 'Sans macro process'))].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
+  const choix = etat.filtreMacro && macros.includes(etat.filtreMacro) ? etat.filtreMacro : null;
+  const obsPar = new Map();
+  for (const o of etat.observations || []) if (o.cas_id) obsPar.set(o.cas_id, (obsPar.get(o.cas_id) || 0) + 1);
+  const decrits = actifs.filter((c) => filiales.some((f) => { const d = descriptionFiliale(c, f); return d && d.pratique; })).length;
+  const version = (etat.versionsRegistre || [])[0];
+  const groupe = (mp) => {
+    const cas = actifs.filter((c) => (c.macro_process || 'Sans macro process') === mp);
+    const libMacro = (cas.find((c) => c.macro_libelle) || {}).macro_libelle || '';
+    const procs = [...new Set(cas.map((c) => c.process || 'Process non défini'))];
+    return `<section class="carte bloc macro"><h2>${n(mp)}${libMacro ? ` <small class="doux">${n(libMacro)}</small>` : ''}</h2>${procs.map((pr) => `<h3 class="process">${n(pr)}</h3>${cas.filter((c) => (c.process || 'Process non défini') === pr).map((c) => `<a class="ligne-cas" href="#cas/${c.id}" data-texte="${n(normaliser(`${c.code || ''} ${c.libelle} ${c.lead || ''} ${pr}`))}"><span class="code">${n(c.code || '')}</span><span class="lib">${n(c.libelle)}</span><span class="lead">${n(c.lead || '')}</span><span class="couverture">${filiales.map((f) => { const d = descriptionFiliale(c, f); return `<i class="${d && d.pratique ? (d.fiabilite === 'constate' ? 'plein' : 'demi') : ''}" title="${n(f)}">${n(f.slice(0, 1))}</i>`; }).join('')}</span><span class="obs">${obsPar.get(c.id) ? `${obsPar.get(c.id)} obs.` : ''}</span></a>`).join('')}`).join('')}</section>`;
+  };
+  return `${entete('Cas d\'usage', `${actifs.length} cas d'usage, ${decrits} décrits pour au moins une filiale${version ? `. Registre : ${version.libelle}` : ''}`, '<label class="filtre-texte">Filtrer<input type="search" id="filtre-cas" autocomplete="off" aria-label="Filtrer les cas d\'usage"></label>')}
+    <div class="filtres-docs">${['Tous', ...macros].map((m) => `<button class="groupe ${(m === 'Tous' && !choix) || m === choix ? 'actif' : ''}" data-action="cas-macro" data-macro="${n(m)}">${n(m)}</button>`).join('')}</div>
+    <p class="legende-cas doux">${filiales.map((f) => `<b>${n(f.slice(0, 1))}</b> ${n(f)}`).join(', ')}. Plein : constaté. Pâle : à confirmer.</p>
+    ${actifs.length ? (choix ? [choix] : macros).map(groupe).join('') : '<p class="vide">Le registre n\'est pas encore importé.</p>'}
+    <section class="carte bloc"><h2>Importer une version du registre</h2><p class="doux">Fichier Excel du registre des cas d'usage. Les cas sont reconnus par leur identifiant, ou à défaut par leur libellé : les nouveaux sont ajoutés, les modifiés gardent leur historique, les disparus sont marqués retirés.</p>
+      <label class="zone-depot petite"><input type="file" id="fichier-registre" accept=".xlsx,.xlsm"><b>Choisir le fichier Excel</b></label>
+      <div id="apercu-registre">${etat.apercuRegistre ? apercuRegistre() : ''}</div></section>`;
+}
+/** Lit les lignes du registre dans un classeur : repère la ligne d'en-tête et les colonnes par leur nom. */
+function lireRegistre(feuilles) {
+  const lignes = [];
+  const entetesVus = [];
+  for (const f of feuilles) {
+    const iTete = f.lignes.slice(0, 15).findIndex((l) => l.some((c) => /cas\s*d.?\s*usage/i.test(c)));
+    if (iTete < 0) continue;
+    const tete = f.lignes[iTete].map((c) => normaliser(c));
+    entetesVus.push(`${f.nom} : ${f.lignes[iTete].filter(Boolean).join(', ')}`);
+    const col = (test) => tete.findIndex(test);
+    const cCode = col((h) => /^id\b|\bid uc\b|^code/.test(h));
+    const cLib = col((h) => /cas d ?usage/.test(h));
+    const cMacro = col((h) => /macro/.test(h));
+    const cProc = col((h) => /process/.test(h) && !/macro/.test(h));
+    const cLead = col((h) => /lead|domaine/.test(h));
+    let macroCourant = '';
+    for (const l of f.lignes.slice(iTete + 1)) {
+      const lib = (l[cLib] || '').trim();
+      if (!lib) continue;
+      const code = cCode >= 0 ? (l[cCode] || '').trim() : '';
+      let macroTexte = cMacro >= 0 ? (l[cMacro] || '').trim() : '';
+      if (macroTexte) macroCourant = macroTexte; else macroTexte = macroCourant;
+      const mp = (macroTexte.match(/MP\s*\d+/i) || f.nom.match(/MP\s*\d+/i) || (code.match(/^(\d+)\./) ? [`MP${code.match(/^(\d+)\./)[1]}`] : null) || [''])[0].replace(/\s+/g, '').toUpperCase();
+      lignes.push({ code: code || null, libelle: lib, macro_process: mp || null, macro_libelle: macroTexte.replace(/MP\s*\d+\s*[-:.]?\s*/i, '').trim() || null, process: cProc >= 0 ? (l[cProc] || '').trim() || null : null, lead: cLead >= 0 ? (l[cLead] || '').trim() || null : null });
+    }
+  }
+  return { lignes, entetesVus };
+}
+function comparerRegistre(lignes) {
+  const existants = etat.cas || [];
+  const parCle = new Map(existants.map((c) => [c.cle, c]));
+  const vus = new Set();
+  const ajouts = []; const modifs = []; const memes = [];
+  for (const l of lignes) {
+    let cle = cleCas(l);
+    if (vus.has(cle)) continue;
+    let ancien = parCle.get(cle);
+    if (!ancien && !l.code) ancien = existants.find((c) => !c.code && c.macro_process === l.macro_process && normaliser(c.libelle) === normaliser(l.libelle));
+    if (ancien) cle = ancien.cle;
+    vus.add(cle);
+    if (!ancien) { ajouts.push({ ...l, cle }); continue; }
+    const champs = ['libelle', 'process', 'lead', 'macro_process', 'macro_libelle'].filter((k) => (l[k] || null) !== (ancien[k] || null));
+    if (champs.length || ancien.statut !== 'actif') modifs.push({ ancien, nouveau: { ...l, cle }, champs }); else memes.push(ancien);
+  }
+  const retraits = existants.filter((c) => c.statut === 'actif' && !vus.has(c.cle));
+  return { ajouts, modifs, retraits, memes };
+}
+function apercuRegistre() {
+  const a = etat.apercuRegistre;
+  if (a.erreur) return `<p class="marque gel">${n(a.erreur)}</p>`;
+  const { ajouts, modifs, retraits, memes } = a.diff;
+  return `<div class="apercu"><p><b>${n(a.fichier)}</b> : ${a.total} cas lus. ${ajouts.length} nouveau${ajouts.length > 1 ? 'x' : ''}, ${modifs.length} modifié${modifs.length > 1 ? 's' : ''}, ${retraits.length} retiré${retraits.length > 1 ? 's' : ''}, ${memes.length} inchangé${memes.length > 1 ? 's' : ''}.</p>
+    <details><summary>Colonnes reconnues</summary><p class="doux">${a.entetes.map(n).join('<br>')}</p></details>
+    ${ajouts.length ? `<details><summary>Nouveaux</summary><ul>${ajouts.slice(0, 200).map((c) => `<li>${n(libelleCas(c))}</li>`).join('')}</ul></details>` : ''}
+    ${modifs.length ? `<details><summary>Modifiés</summary><ul>${modifs.slice(0, 200).map((m) => `<li>${n(libelleCas(m.nouveau))} <small class="doux">(${n(m.champs.join(', ') || 'réactivé')})</small></li>`).join('')}</ul></details>` : ''}
+    ${retraits.length ? `<details><summary>Retirés</summary><ul>${retraits.slice(0, 200).map((c) => `<li>${n(libelleCas(c))}</li>`).join('')}</ul></details>` : ''}
+    <label class="reserve">Nom de cette version<input type="text" id="libelle-version-registre" value="${n(a.fichier.replace(/\.xlsx?m?$/i, ''))} du ${n(jourCourt(aujourdhui()))}" autocomplete="off"></label>
+    <div class="boutons"><button class="bouton" data-action="registre-appliquer">Appliquer</button><button class="bouton second" data-action="registre-annuler">Annuler</button></div></div>`;
+}
+async function appliquerRegistre() {
+  const a = etat.apercuRegistre;
+  if (!a || !a.diff) return;
+  const libelle = ($('#libelle-version-registre') || {}).value || a.fichier;
+  const { ajouts, modifs, retraits } = a.diff;
+  const maintenant = new Date().toISOString();
+  for (let i = 0; i < ajouts.length; i += 200) await verifier(base.from('atlas_cas_usage').insert(ajouts.slice(i, i + 200).map((c) => ({ cle: c.cle, code: c.code, libelle: c.libelle, macro_process: c.macro_process, macro_libelle: c.macro_libelle, process: c.process, lead: c.lead, statut: 'actif', version_registre: libelle, historique: [] }))), 'Ajout des cas d\'usage');
+  for (const m of modifs) {
+    const avant = Object.fromEntries(m.champs.map((k) => [k, m.ancien[k]]));
+    const historique = [...(m.ancien.historique || []), { date: maintenant, version: libelle, avant, statut: m.ancien.statut }];
+    await verifier(base.from('atlas_cas_usage').update({ libelle: m.nouveau.libelle, process: m.nouveau.process, lead: m.nouveau.lead, macro_process: m.nouveau.macro_process, macro_libelle: m.nouveau.macro_libelle, statut: 'actif', version_registre: libelle, historique, maj_le: maintenant }).eq('id', m.ancien.id), 'Mise à jour des cas d\'usage');
+  }
+  for (const c of retraits) await verifier(base.from('atlas_cas_usage').update({ statut: 'retire', historique: [...(c.historique || []), { date: maintenant, version: libelle, retire: true }], maj_le: maintenant }).eq('id', c.id), 'Retrait des cas d\'usage');
+  await verifier(base.from('atlas_registre_versions').insert({ libelle, fichier: a.fichier, ajoutes: ajouts.length, modifies: modifs.length, retires: retraits.length }), 'Enregistrement de la version');
+  etat.apercuRegistre = null;
+  await charger();
+  bulle(`Registre à jour : ${ajouts.length} ajoutés, ${modifs.length} modifiés, ${retraits.length} retirés`);
+  dessinerFond();
+}
+function panneauCas(id) {
+  const c = (etat.cas || []).find((x) => x.id === id);
+  if (!c) { ouvrirPanneau('<p class="doux">Ce cas d\'usage n\'existe plus.</p><button class="bouton second" data-action="fermer">Fermer</button>'); return; }
+  const filiales = filialesCas();
+  const obs = (etat.observations || []).filter((o) => o.cas_id === id).sort((a, b) => String(b.date_obs).localeCompare(String(a.date_obs)));
+  const champ = (f, nom, lib, d) => `<label>${lib}<textarea rows="3" data-cas="${c.id}" data-filiale="${n(f)}" data-champ="${nom}">${n((d && d[nom]) || '')}</textarea></label>`;
+  ouvrirPanneau(`<div class="panneau-tete"><div class="gros"><div><span class="cle">${n(c.macro_process || '')}</span>${c.code ? ` <span class="cle">${n(c.code)}</span>` : ''}${c.statut === 'retire' ? ' <span class="cle">Retiré du registre</span>' : ''}</div><h2>${n(c.libelle)}</h2><p class="doux">${n(c.process || 'Process non défini')}${c.lead ? `, lead ${n(c.lead)}` : ''}</p></div><button class="bouton second" data-action="fermer">Fermer</button></div>
+    <div class="comparaison" style="--n:${filiales.length}">${filiales.map((f) => { const d = descriptionFiliale(c, f); return `<div class="colonne-filiale carte"><h3>${n(f)}</h3>
+      ${champ(f, 'pratique', 'Comment c\'est fait', d)}${champ(f, 'outils', 'Outils et écrans', d)}${champ(f, 'ecarts', 'Écarts avec les autres filiales', d)}${champ(f, 'irritants', 'Irritants', d)}
+      <label>Fiabilité<select data-cas="${c.id}" data-filiale="${n(f)}" data-champ="fiabilite"><option value="a_confirmer" ${!d || d.fiabilite !== 'constate' ? 'selected' : ''}>À confirmer</option><option value="constate" ${d && d.fiabilite === 'constate' ? 'selected' : ''}>Constaté</option></select></label>
+      <label>Source<input type="text" data-cas="${c.id}" data-filiale="${n(f)}" data-champ="source" value="${n((d && d.source) || '')}" placeholder="Immersion, atelier, ticket" autocomplete="off"></label></div>`; }).join('')}</div>
+    <div class="section"><h3>Observations rattachées <small>${obs.length}</small></h3>${obs.map(ligneObservation).join('') || '<p class="doux">Aucune observation.</p>'}</div>
+    ${(c.historique || []).length ? `<div class="section"><h3>Historique dans le registre</h3>${c.historique.map((h) => `<div class="version">${n(jourCourt(String(h.date).slice(0, 10)))} ${n(h.version || '')} : ${h.retire ? 'retiré' : n(Object.entries(h.avant || {}).map(([k, v]) => `${k} était « ${v || 'vide'} »`).join(', ') || 'réactivé')}</div>`).join('')}</div>` : ''}`);
+}
+function ligneObservation(o) {
+  const c = o.cas_id ? (etat.cas || []).find((x) => x.id === o.cas_id) : null;
+  return `<div class="observation"><div class="meta"><b>${n(jourCourt(o.date_obs))}</b>${o.filiale ? `<span>${n(o.filiale)}</span>` : ''}${o.service ? `<span>${n(o.service)}</span>` : ''}${o.immersion ? `<span>${n(o.immersion)}</span>` : ''}</div><p>${n(o.texte)}</p>
+    ${c ? `<a class="lien-fiche" href="#cas/${c.id}">${n(libelleCas(c))}</a>` : `<label class="rattacher">Rattacher à un cas d'usage<input type="text" list="liste-cas" data-observation="${o.id}" placeholder="Tape quelques mots du cas" autocomplete="off"></label>`}</div>`;
+}
+function datalistCas() { return `<datalist id="liste-cas">${(etat.cas || []).filter((c) => c.statut === 'actif').map((c) => `<option value="${n(libelleCas(c))}">`).join('')}</datalist>`; }
+function vueCarnet() {
+  const filiales = filialesCas();
+  const obs = (etat.observations || []).slice().sort((a, b) => String(b.date_obs).localeCompare(String(a.date_obs)) || String(b.cree_le).localeCompare(String(a.cree_le)));
+  const aRattacher = obs.filter((o) => !o.cas_id).length;
+  const services = [...new Set(obs.map((o) => o.service).filter(Boolean))];
+  const immersions = [...new Set(obs.map((o) => o.immersion).filter(Boolean))];
+  return `${entete('Carnet d\'immersion', `${obs.length} observation${obs.length > 1 ? 's' : ''}${aRattacher ? `, ${aRattacher} à rattacher` : ''}`)}
+    ${datalistCas()}<datalist id="liste-services">${services.map((x) => `<option value="${n(x)}">`).join('')}</datalist><datalist id="liste-immersions">${immersions.map((x) => `<option value="${n(x)}">`).join('')}</datalist>
+    <section class="carte bloc"><form class="saisie-observation" data-form="observation">
+      <div class="ligne"><input type="date" name="date" value="${aujourdhui()}" aria-label="Date"><select name="filiale" aria-label="Filiale">${filiales.map((f) => `<option ${etat.derniereFiliale === f ? 'selected' : ''}>${n(f)}</option>`).join('')}</select><input type="text" name="service" list="liste-services" placeholder="Service" aria-label="Service" value="${n(etat.dernierService || '')}" autocomplete="off"><input type="text" name="immersion" list="liste-immersions" placeholder="Immersion (facultatif)" aria-label="Immersion" value="${n(etat.derniereImmersion || '')}" autocomplete="off"></div>
+      <textarea name="texte" rows="3" placeholder="Ce que tu observes : la tâche, l'outil, le contournement, la règle implicite" aria-label="Observation" required></textarea>
+      <div class="ligne"><input type="text" name="cas" list="liste-cas" placeholder="Cas d'usage (facultatif, je peux le rattacher ensuite)" aria-label="Cas d'usage" autocomplete="off"><button class="bouton" type="submit">Noter</button></div></form></section>
+    <section class="carte bloc pile-obs">${obs.map(ligneObservation).join('') || '<p class="doux">Aucune observation.</p>'}</section>`;
+}
+async function enregistrerCasFiliale(casId, filiale, champ, valeur) {
+  const existant = descriptionFiliale({ id: casId }, filiale);
+  const modif = { [champ]: valeur || (champ === 'fiabilite' ? 'a_confirmer' : null), maj_le: new Date().toISOString() };
+  if (existant) {
+    await verifier(base.from('atlas_cas_filiales').update(modif).eq('id', existant.id), 'Enregistrement');
+    Object.assign(existant, modif);
+  } else {
+    const [cree] = await verifier(base.from('atlas_cas_filiales').insert({ cas_id: casId, filiale, ...modif }).select(), 'Enregistrement');
+    etat.casFiliales.push(cree);
+  }
 }
 
 // ---------- Vue Points métier ----------
@@ -1535,7 +1701,7 @@ function fermerPanneau() {
   if ($('#panneau').hidden) return;
   $('#panneau').hidden = true;
   $('#voile').hidden = true;
-  if (/^#(demande|ticket|projet|personne|document)\//.test(location.hash)) history.replaceState(null, '', etat.fond);
+  if (/^#(demande|ticket|projet|personne|document|cas)\//.test(location.hash)) history.replaceState(null, '', etat.fond);
 }
 function ouvrirPanneau(html) {
   const p = $('#panneau');
@@ -1986,6 +2152,8 @@ function vueDeBase(hash) {
   if (hash.startsWith('#fiche/')) return ['encyclopedie', vueFiche];
   if (hash.startsWith('#glossaire')) return ['glossaire', vueGlossaire];
   if (hash.startsWith('#documents')) return ['documents', vueDocuments];
+  if (hash.startsWith('#cas')) return ['cas', vueCas];
+  if (hash.startsWith('#carnet')) return ['carnet', vueCarnet];
   if (hash.startsWith('#metier')) return ['metier', vueMetier];
   if (hash.startsWith('#tableau')) return ['tableau', vueTableau];
   if (hash.startsWith('#projets')) return ['projets', vueProjets];
@@ -2039,17 +2207,19 @@ function redessiner() {
   else if (location.hash.startsWith('#projet/')) panneauProjet(decodeURIComponent(location.hash.slice(8)));
   else if (location.hash.startsWith('#personne/')) panneauPersonne(decodeURIComponent(location.hash.slice(10)));
   else if (location.hash.startsWith('#document/')) panneauDocument(decodeURIComponent(location.hash.slice(10)));
+  else if (location.hash.startsWith('#cas/')) panneauCas(decodeURIComponent(location.hash.slice(5)));
 }
 
 function router() {
   if ($('#application').hidden) return;
   const hash = location.hash || '#aujourdhui';
-  const m = hash.match(/^#(demande|ticket|projet|personne|document)\/(.+)$/);
+  const m = hash.match(/^#(demande|ticket|projet|personne|document|cas)\/(.+)$/);
   if (m) {
     if (!$('#vue').innerHTML) dessinerFond();
     const cle = decodeURIComponent(m[2]);
     if (m[1] === 'personne') { panneauPersonne(cle); return; }
     if (m[1] === 'document') { panneauDocument(cle); return; }
+    if (m[1] === 'cas') { if (!$('#vue').innerHTML || !etat.fond) { etat.fond = '#cas'; dessinerFond(); } panneauCas(cle); return; }
     if ($('#panneau').hidden) ouvrirPanneau('<p class="doux">Chargement…</p>');
     // Un ticket qui est la racine d'une demande, ou l'un de ses AMOA, s'ouvre sur la fiche complète de la demande (résumé, tâches, notes)
     const demande = m[1] === 'ticket' ? etat.demandeDuTicket.get(cle) : null;
@@ -2215,6 +2385,9 @@ document.addEventListener('click', (evenement) => {
       },
       'fiche-modifier': () => { etat.ficheEdition = action.dataset.slug; dessinerFond(); window.scrollTo(0, 0); },
       'fiche-annuler': () => { etat.ficheEdition = null; dessinerFond(); },
+      'cas-macro': () => { etat.filtreMacro = action.dataset.macro === 'Tous' ? null : action.dataset.macro; dessinerFond(); },
+      'registre-appliquer': () => appliquerRegistre(),
+      'registre-annuler': () => { etat.apercuRegistre = null; dessinerFond(); },
       'docs-filtre': () => { etat.filtreDocs = action.dataset.filtre; dessinerFond(); },
       'doc-ouvrir': async () => {
         const doc = etat.documents.find((x) => x.id === action.dataset.doc);
@@ -2410,6 +2583,17 @@ document.addEventListener('submit', (evenement) => {
       etat.texteRechercheDocs = q;
       etat.resultatsDocs = q ? await verifier(base.rpc('atlas_chercher_docs', { q }), 'Recherche dans les documents') : null;
       dessinerFond();
+    } else if (type === 'observation') {
+      const el = formulaire.elements;
+      const texte = el.texte.value.trim();
+      if (!texte) return;
+      const c = (etat.cas || []).find((x) => libelleCas(x) === el.cas.value);
+      const [o] = await verifier(base.from('atlas_observations').insert({ date_obs: el.date.value || aujourdhui(), filiale: el.filiale.value || null, service: el.service.value.trim() || null, immersion: el.immersion.value.trim() || null, texte, cas_id: c ? c.id : null }).select(), 'Enregistrement de l\'observation');
+      etat.observations.push(o);
+      etat.derniereFiliale = el.filiale.value; etat.dernierService = el.service.value.trim(); etat.derniereImmersion = el.immersion.value.trim();
+      dessinerFond();
+      const zone = document.querySelector('.saisie-observation textarea');
+      if (zone) zone.focus();
     } else if (type === 'question') {
       const texte = formulaire.elements.texte.value.trim();
       if (!texte) return;
@@ -2496,6 +2680,18 @@ document.addEventListener('change', (evenement) => {
       if (resume) Object.assign(resume, modif);
       dessinerFond();
     });
+  } else if (el.id === 'fichier-registre') {
+    const fichier = el.files[0];
+    if (fichier) tenter(async () => {
+      const { lignes, entetesVus } = lireRegistre(await lireClasseur(fichier));
+      etat.apercuRegistre = lignes.length ? { fichier: fichier.name, total: lignes.length, entetes: entetesVus, diff: comparerRegistre(lignes) } : { erreur: `Aucune colonne « Cas d'usage » trouvée dans ${fichier.name}.` };
+      $('#apercu-registre').innerHTML = apercuRegistre();
+    });
+  } else if (el.dataset.cas && el.dataset.champ) {
+    tenter(() => enregistrerCasFiliale(el.dataset.cas, el.dataset.filiale, el.dataset.champ, el.value.trim()));
+  } else if (el.dataset.observation) {
+    const c = (etat.cas || []).find((x) => libelleCas(x) === el.value);
+    if (c) tenter(async () => { await verifier(base.from('atlas_observations').update({ cas_id: c.id }).eq('id', el.dataset.observation), 'Rattachement'); const o = etat.observations.find((x) => x.id === el.dataset.observation); if (o) o.cas_id = c.id; bulle('Observation rattachée'); dessinerFond(); });
   } else if (el.id === 'fichiers-docs') {
     const fichiers = [...el.files];
     if (fichiers.length) tenter(() => deposerFichiers(fichiers));
@@ -2526,6 +2722,13 @@ document.addEventListener('input', (evenement) => {
     const sel = evenement.target.id === 'filtre-fiches' ? '.ligne-fiche' : '.glossaire .terme';
     document.querySelectorAll(sel).forEach((el) => { el.hidden = Boolean(q) && !el.dataset.texte.includes(q); });
     if (evenement.target.id === 'filtre-fiches') document.querySelectorAll('.domaine').forEach((c) => { c.hidden = Boolean(q) && !c.querySelector('.ligne-fiche:not([hidden])'); });
+    return;
+  }
+  if (evenement.target.id === 'filtre-cas') {
+    const q = normaliser(evenement.target.value);
+    document.querySelectorAll('.ligne-cas').forEach((el) => { el.hidden = Boolean(q) && !el.dataset.texte.includes(q); });
+    document.querySelectorAll('.macro .process').forEach((h) => { let x = h.nextElementSibling; let vis = false; while (x && x.classList.contains('ligne-cas')) { if (!x.hidden) vis = true; x = x.nextElementSibling; } h.hidden = !vis; });
+    document.querySelectorAll('.macro').forEach((m) => { m.hidden = Boolean(q) && !m.querySelector('.ligne-cas:not([hidden])'); });
     return;
   }
   if (evenement.target.id === 'filtre-decisions') {

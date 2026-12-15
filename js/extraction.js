@@ -189,3 +189,32 @@ export async function extraireDocument(fichier) {
     return { passages: [], extraction: 'echec' };
   }
 }
+
+/** Lit toutes les feuilles d'un classeur Excel en tableaux de lignes (valeurs texte). */
+export async function lireClasseur(fichier) {
+  const JSZip = await chargerZip();
+  const zip = await JSZip.loadAsync(fichier);
+  const partages = zip.file('xl/sharedStrings.xml') ? tous(xml(await zip.file('xl/sharedStrings.xml').async('string')), 'si').map((si) => texteDe(si)) : [];
+  const classeur = xml(await zip.file('xl/workbook.xml').async('string'));
+  const rels = xml(await zip.file('xl/_rels/workbook.xml.rels').async('string'));
+  const cibles = new Map(tous(rels, 'Relationship').map((r) => [r.getAttribute('Id'), r.getAttribute('Target')]));
+  const feuilles = [];
+  const colonne = (ref) => { const l = String(ref || '').replace(/\d+/g, ''); let n = 0; for (const c of l) n = n * 26 + (c.charCodeAt(0) - 64); return n - 1; };
+  for (const feuille of tous(classeur, 'sheet')) {
+    const rid = [...feuille.attributes].find((a) => a.localName === 'id').value;
+    const f = zip.file(`xl/${(cibles.get(rid) || '').replace(/^\/?xl\//, '')}`);
+    if (!f) continue;
+    const lignes = [];
+    for (const row of tous(xml(await f.async('string')), 'row')) {
+      const ligne = [];
+      for (const c of tous(row, 'c')) {
+        const t = c.getAttribute('t');
+        const v = t === 's' ? partages[Number((tous(c, 'v')[0] || {}).textContent)] || '' : t === 'inlineStr' ? texteDe(c) : (tous(c, 'v')[0] || {}).textContent || '';
+        ligne[colonne(c.getAttribute('r'))] = String(v).trim();
+      }
+      lignes.push(Array.from(ligne, (x) => x || ''));
+    }
+    feuilles.push({ nom: feuille.getAttribute('name'), lignes });
+  }
+  return feuilles;
+}

@@ -706,3 +706,38 @@ mark { background: color-mix(in srgb, var(--e5) 55%, transparent); color: inheri
 .doc-actions { display: flex; gap: 6px; align-items: start; flex-wrap: wrap; }
 .passage { margin: 10px 0; }
 .passage pre { white-space: pre-wrap; margin: 4px 0 0; padding: 10px 12px; background: var(--creux); border-radius: 10px; line-height: 1.5; }
+
+/* Cas d'usage */
+.legende-cas { font-size: 13px; margin: 0 0 12px; }
+.macro { margin-bottom: 16px; }
+.macro[hidden], .ligne-cas[hidden], .macro .process[hidden] { display: none; }
+.macro h2 small { font-weight: 500; font-size: 14px; }
+.macro .process { font-size: 14px; font-weight: 700; color: var(--encre-douce); margin: 14px 0 4px; }
+.ligne-cas { display: grid; grid-template-columns: 4.6em minmax(0, 1fr) 8em auto 4em; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 10px; text-decoration: none; color: inherit; font-size: 14px; }
+.ligne-cas:hover { background: var(--creux); }
+.ligne-cas .code { font-size: 12.5px; font-weight: 700; color: var(--encre-douce); }
+.ligne-cas .lead, .ligne-cas .obs { font-size: 12.5px; color: var(--encre-douce); }
+.couverture { display: flex; gap: 3px; }
+.couverture i { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-style: normal; font-size: 11px; font-weight: 700; background: var(--creux); color: var(--encre-douce); }
+.couverture i.demi { background: color-mix(in srgb, var(--e2) 30%, transparent); color: var(--encre); }
+.couverture i.plein { background: var(--e2); color: #fff; }
+@media (max-width: 760px) { .ligne-cas { grid-template-columns: minmax(0, 1fr) auto; } .ligne-cas .code, .ligne-cas .lead, .ligne-cas .obs { display: none; } }
+.zone-depot.petite { padding: 12px; margin-top: 8px; }
+.apercu { margin-top: 12px; display: grid; gap: 8px; font-size: 14px; }
+.apercu ul { margin: 6px 0; max-height: 220px; overflow: auto; }
+.apercu .boutons { display: flex; gap: 8px; }
+.comparaison { display: grid; grid-template-columns: repeat(var(--n), minmax(220px, 1fr)); gap: 12px; overflow-x: auto; margin-top: 8px; }
+.colonne-filiale { display: grid; gap: 8px; align-content: start; padding: 14px; }
+.colonne-filiale h3 { font-size: 16px; font-weight: 700; }
+.colonne-filiale label { display: grid; gap: 3px; font-size: 12.5px; font-weight: 600; color: var(--encre-douce); }
+.colonne-filiale textarea, .colonne-filiale input, .colonne-filiale select { font-weight: 400; font-size: 13.5px; color: var(--encre); }
+.observation { padding: 10px 4px; border-bottom: 1px solid var(--trait); display: grid; gap: 4px; }
+.observation:last-child { border-bottom: 0; }
+.observation .meta { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--encre-douce); }
+.observation p { margin: 0; font-size: 14px; white-space: pre-wrap; }
+.rattacher { display: grid; gap: 3px; font-size: 12.5px; color: var(--encre-douce); max-width: 34em; }
+.saisie-observation { display: grid; gap: 8px; }
+.saisie-observation .ligne { display: flex; flex-wrap: wrap; gap: 8px; }
+.saisie-observation .ligne > * { flex: 1 1 10em; }
+.saisie-observation .ligne > input[type=date] { flex: 0 0 10em; }
+.saisie-observation .ligne > button { flex: 0 0 auto; }
