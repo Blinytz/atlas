@@ -1,11 +1,11 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=59';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=59';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=59';
-import { rendreMarkdown } from './markdown.js?v=59';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=59';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=59';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=60';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=60';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=60';
+import { rendreMarkdown } from './markdown.js?v=60';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=60';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=60';
 
-const VERSION = '59';
+const VERSION = '60';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -1032,25 +1032,35 @@ function lireRegistre(feuilles) {
   const lignes = [];
   const entetesVus = [];
   for (const f of feuilles) {
-    const iTete = f.lignes.slice(0, 15).findIndex((l) => l.some((c) => /cas\s*d.?\s*usage/i.test(c)));
+    const iTete = f.lignes.slice(0, 15).findIndex((l) => l.some((c) => /cas\s*d.?\s*usage|use\s*cases?/i.test(c)));
     if (iTete < 0) continue;
     const tete = f.lignes[iTete].map((c) => normaliser(c));
     entetesVus.push(`${f.nom} : ${f.lignes[iTete].filter(Boolean).join(', ')}`);
     const col = (test) => tete.findIndex(test);
-    const cCode = col((h) => /^id\b|\bid uc\b|^code/.test(h));
-    const cLib = col((h) => /cas d ?usage/.test(h));
-    const cMacro = col((h) => /macro/.test(h));
-    const cProc = col((h) => /process/.test(h) && !/macro/.test(h));
-    const cLead = col((h) => /lead|domaine/.test(h));
+    const cCode = col((h) => h === 'id uc' || h === 'code' || h === 'id');
+    const cLib = col((h) => /cas d ?usage|use cases?/.test(h));
+    const cIdMacro = col((h) => h === 'id mp');
+    const cMacro = col((h) => /^macro process/.test(h));
+    const cIdProc = col((h) => /^id process/.test(h));
+    const cProc = col((h) => h === 'processus' || h === 'process');
+    const cLead = col((h) => /lead/.test(h));
+    const cResp = col((h) => /^responsable/.test(h));
+    const cPrio = col((h) => /^priorite/.test(h));
+    const cStatut = col((h) => /^statut/.test(h));
+    const cComm = col((h) => /^commentaire/.test(h));
+    const cEq = col((h) => h === 'id eq');
+    const v = (l, c) => (c >= 0 ? String(l[c] || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim() : '');
     let macroCourant = '';
     for (const l of f.lignes.slice(iTete + 1)) {
-      const lib = (l[cLib] || '').trim();
+      const lib = v(l, cLib);
       if (!lib) continue;
-      const code = cCode >= 0 ? (l[cCode] || '').trim() : '';
-      let macroTexte = cMacro >= 0 ? (l[cMacro] || '').trim() : '';
+      const code = v(l, cCode);
+      let macroTexte = [v(l, cIdMacro), v(l, cMacro)].filter(Boolean).join(' ');
       if (macroTexte) macroCourant = macroTexte; else macroTexte = macroCourant;
       const mp = (macroTexte.match(/MP\s*\d+/i) || f.nom.match(/MP\s*\d+/i) || (code.match(/^(\d+)\./) ? [`MP${code.match(/^(\d+)\./)[1]}`] : null) || [''])[0].replace(/\s+/g, '').toUpperCase();
-      lignes.push({ code: code || null, libelle: lib, macro_process: mp || null, macro_libelle: macroTexte.replace(/MP\s*\d+\s*[-:.]?\s*/i, '').trim() || null, process: cProc >= 0 ? (l[cProc] || '').trim() || null : null, lead: cLead >= 0 ? (l[cLead] || '').trim() || null : null });
+      const proc = [v(l, cIdProc), v(l, cProc)].filter(Boolean).join(' ');
+      const attributs = Object.fromEntries([['responsable', v(l, cResp)], ['priorite', v(l, cPrio)], ['statut', v(l, cStatut)], ['commentaire', v(l, cComm)], ['id_eq', v(l, cEq)]].filter(([, x]) => x));
+      lignes.push({ code: code || null, libelle: lib, macro_process: mp || null, macro_libelle: macroTexte.replace(/MP\s*\d+\s*[-:.]?\s*/i, '').trim() || null, process: proc || null, lead: v(l, cLead) || null, attributs });
     }
   }
   return { lignes, entetesVus };
@@ -1069,6 +1079,7 @@ function comparerRegistre(lignes) {
     vus.add(cle);
     if (!ancien) { ajouts.push({ ...l, cle }); continue; }
     const champs = ['libelle', 'process', 'lead', 'macro_process', 'macro_libelle'].filter((k) => (l[k] || null) !== (ancien[k] || null));
+    if (JSON.stringify(l.attributs || {}) !== JSON.stringify(ancien.attributs || {})) champs.push('attributs');
     if (champs.length || ancien.statut !== 'actif') modifs.push({ ancien, nouveau: { ...l, cle }, champs }); else memes.push(ancien);
   }
   const retraits = existants.filter((c) => c.statut === 'actif' && !vus.has(c.cle));
@@ -1092,11 +1103,11 @@ async function appliquerRegistre() {
   const libelle = ($('#libelle-version-registre') || {}).value || a.fichier;
   const { ajouts, modifs, retraits } = a.diff;
   const maintenant = new Date().toISOString();
-  for (let i = 0; i < ajouts.length; i += 200) await verifier(base.from('atlas_cas_usage').insert(ajouts.slice(i, i + 200).map((c) => ({ cle: c.cle, code: c.code, libelle: c.libelle, macro_process: c.macro_process, macro_libelle: c.macro_libelle, process: c.process, lead: c.lead, statut: 'actif', version_registre: libelle, historique: [] }))), 'Ajout des cas d\'usage');
+  for (let i = 0; i < ajouts.length; i += 200) await verifier(base.from('atlas_cas_usage').insert(ajouts.slice(i, i + 200).map((c) => ({ cle: c.cle, code: c.code, libelle: c.libelle, macro_process: c.macro_process, macro_libelle: c.macro_libelle, process: c.process, lead: c.lead, attributs: c.attributs || {}, statut: 'actif', version_registre: libelle, historique: [] }))), 'Ajout des cas d\'usage');
   for (const m of modifs) {
     const avant = Object.fromEntries(m.champs.map((k) => [k, m.ancien[k]]));
     const historique = [...(m.ancien.historique || []), { date: maintenant, version: libelle, avant, statut: m.ancien.statut }];
-    await verifier(base.from('atlas_cas_usage').update({ libelle: m.nouveau.libelle, process: m.nouveau.process, lead: m.nouveau.lead, macro_process: m.nouveau.macro_process, macro_libelle: m.nouveau.macro_libelle, statut: 'actif', version_registre: libelle, historique, maj_le: maintenant }).eq('id', m.ancien.id), 'Mise à jour des cas d\'usage');
+    await verifier(base.from('atlas_cas_usage').update({ libelle: m.nouveau.libelle, process: m.nouveau.process, lead: m.nouveau.lead, macro_process: m.nouveau.macro_process, macro_libelle: m.nouveau.macro_libelle, attributs: m.nouveau.attributs || {}, statut: 'actif', version_registre: libelle, historique, maj_le: maintenant }).eq('id', m.ancien.id), 'Mise à jour des cas d\'usage');
   }
   for (const c of retraits) await verifier(base.from('atlas_cas_usage').update({ statut: 'retire', historique: [...(c.historique || []), { date: maintenant, version: libelle, retire: true }], maj_le: maintenant }).eq('id', c.id), 'Retrait des cas d\'usage');
   await verifier(base.from('atlas_registre_versions').insert({ libelle, fichier: a.fichier, ajoutes: ajouts.length, modifies: modifs.length, retires: retraits.length }), 'Enregistrement de la version');
@@ -1111,7 +1122,7 @@ function panneauCas(id) {
   const filiales = filialesCas();
   const obs = (etat.observations || []).filter((o) => o.cas_id === id).sort((a, b) => String(b.date_obs).localeCompare(String(a.date_obs)));
   const champ = (f, nom, lib, d) => `<label>${lib}<textarea rows="3" data-cas="${c.id}" data-filiale="${n(f)}" data-champ="${nom}">${n((d && d[nom]) || '')}</textarea></label>`;
-  ouvrirPanneau(`<div class="panneau-tete"><div class="gros"><div><span class="cle">${n(c.macro_process || '')}</span>${c.code ? ` <span class="cle">${n(c.code)}</span>` : ''}${c.statut === 'retire' ? ' <span class="cle">Retiré du registre</span>' : ''}</div><h2>${n(c.libelle)}</h2><p class="doux">${n(c.process || 'Process non défini')}${c.lead ? `, lead ${n(c.lead)}` : ''}</p></div><button class="bouton second" data-action="fermer">Fermer</button></div>
+  ouvrirPanneau(`<div class="panneau-tete"><div class="gros"><div><span class="cle">${n(c.macro_process || '')}</span>${c.code ? ` <span class="cle">${n(c.code)}</span>` : ''}${c.statut === 'retire' ? ' <span class="cle">Retiré du registre</span>' : ''}</div><h2>${n(c.libelle)}</h2><p class="doux">${n(c.process || 'Process non défini')}${c.lead ? `, lead ${n(c.lead)}` : ''}${Object.entries(c.attributs || {}).map(([k, x]) => `, ${n({ responsable: 'responsable', priorite: 'priorité', statut: 'statut', commentaire: 'commentaire', id_eq: 'ID EQ' }[k] || k)} ${n(x)}`).join('')}</p></div><button class="bouton second" data-action="fermer">Fermer</button></div>
     <div class="comparaison" style="--n:${filiales.length}">${filiales.map((f) => { const d = descriptionFiliale(c, f); return `<div class="colonne-filiale carte"><h3>${n(f)}</h3>
       ${champ(f, 'pratique', 'Comment c\'est fait', d)}${champ(f, 'outils', 'Outils et écrans', d)}${champ(f, 'ecarts', 'Écarts avec les autres filiales', d)}${champ(f, 'irritants', 'Irritants', d)}
       <label>Fiabilité<select data-cas="${c.id}" data-filiale="${n(f)}" data-champ="fiabilite"><option value="a_confirmer" ${!d || d.fiabilite !== 'constate' ? 'selected' : ''}>À confirmer</option><option value="constate" ${d && d.fiabilite === 'constate' ? 'selected' : ''}>Constaté</option></select></label>
