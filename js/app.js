@@ -1,11 +1,11 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=66';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=66';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=66';
-import { rendreMarkdown } from './markdown.js?v=66';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=66';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=66';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=67';
+import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=67';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=67';
+import { rendreMarkdown } from './markdown.js?v=67';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=67';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=67';
 
-const VERSION = '66';
+const VERSION = '67';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -321,6 +321,11 @@ async function charger() {
   if (typeof etat.reglages.etats_geles === 'string') {
     try { etat.reglages.etats_geles = JSON.parse(etat.reglages.etats_geles); } catch (e) { etat.reglages.etats_geles = [etat.reglages.etats_geles]; }
   }
+  // Tickets liés aux demandes ouvertes, absents d'Atlas ou d'un projet hors de la requête : ajoutés à la requête d'import
+  try {
+    const { data } = await base.from('atlas_tickets_a_suivre').select('cle');
+    etat.aSuivre = (data || []).map((x) => x.cle).sort();
+  } catch (e) { etat.aSuivre = []; }
   etat.tickets = tickets;
   etat.sujets = sujets;
   etat.liaisons = liaisons;
@@ -2287,13 +2292,21 @@ async function panneauTicket(cle) {
 
 // ---------- Vue Import ----------
 
+/** Requête effective : la requête d'import courant reçoit en plus les tickets liés à suivre. */
+function requete(cle) {
+  const jql = etat.reglages[cle] || '';
+  if (cle !== 'jql_hebdo' || !etat.aSuivre || !etat.aSuivre.length) return jql;
+  const m = jql.match(/^(.*?)\s*(ORDER BY .*)?$/is);
+  return `(${m[1]}) OR key in (${etat.aSuivre.join(', ')})${m[2] ? ` ${m[2]}` : ''}`;
+}
+
 function vueImport() {
-  const libelles = { jql_hebdo: 'Chaque semaine (tout ce qui a bougé en 7 jours)', jql_init: 'Mise en place (tes tickets ouverts)' };
+  const libelles = { jql_hebdo: 'Import courant (tout ce qui a bougé en 7 jours, et les tickets liés à tes demandes qui manquent ou sont hors des projets listés)', jql_init: 'Mise en place (tes tickets ouverts)' };
   // Toute requête enregistrée dans les réglages (clé commençant par jql_) apparaît ici, avec son export direct
   const cles = Object.keys(etat.reglages).filter((cle) => cle.startsWith('jql_') && etat.reglages[cle]).sort((a, b) => (a in libelles ? 0 : 1) - (b in libelles ? 0 : 1) || a.localeCompare(b));
   const requetes = cles.map((cle) => `
-    <div class="requete"><strong>${n(libelles[cle] || cle.slice(4).replace(/_/g, ' '))}</strong><code>${n(etat.reglages[cle])}</code>
-      <div class="boutons">${adresseRecherche(etat.reglages[cle]) ? `<a class="bouton petit" href="${n(adresseRecherche(etat.reglages[cle]))}" target="_blank" rel="noopener noreferrer">Ouvrir dans Jira</a>` : ''}${adresseExport(etat.reglages[cle]) ? `<button type="button" class="bouton second petit" data-action="copier-export" data-cle="${cle}">Copier l'adresse du CSV</button>` : ''}<button type="button" class="bouton second petit" data-action="copier-reglage" data-cle="${cle}">Copier</button></div></div>`).join('');
+    <div class="requete"><strong>${n(libelles[cle] || cle.slice(4).replace(/_/g, ' '))}</strong><code>${n(requete(cle))}</code>
+      <div class="boutons">${adresseRecherche(requete(cle)) ? `<a class="bouton petit" href="${n(adresseRecherche(requete(cle)))}" target="_blank" rel="noopener noreferrer">Ouvrir dans Jira</a>` : ''}${adresseExport(requete(cle)) ? `<button type="button" class="bouton second petit" data-action="copier-export" data-cle="${cle}">Copier l'adresse du CSV</button>` : ''}<button type="button" class="bouton second petit" data-action="copier-reglage" data-cle="${cle}">Copier</button></div></div>`).join('');
   return `${entete('Importer Jira')}
     <div id="recap-import">${recapImport()}</div>
     <div class="pile">
@@ -2763,7 +2776,7 @@ document.addEventListener('click', (evenement) => {
       },
       'tickets-effacer': () => { etat.filtresTickets = { portee: 'tous', projet: '', theme: '', ouverts: false }; etat.recherche = null; etat.texteRecherche = ''; etat.infoRecherche = ''; if (location.hash !== '#tickets') location.hash = '#tickets'; else dessinerFond(); },
       'importer': () => importer(action),
-      'copier-export': async () => { await navigator.clipboard.writeText(adresseExport(etat.reglages[action.dataset.cle])); bulle('Adresse copiée'); },
+      'copier-export': async () => { await navigator.clipboard.writeText(adresseExport(requete(action.dataset.cle))); bulle('Adresse copiée'); },
       'note-rapide': () => ouvrirSaisie(),
       'commentaires-plus': async () => { const y = window.scrollY; await chargerCommentaires(); dessinerFond(); window.scrollTo(0, y); },
       'regul-ignorer': async () => {
@@ -2784,7 +2797,7 @@ document.addEventListener('click', (evenement) => {
         ticket.regul_faite_le = valeur;
         redessiner();
       },
-      'copier-reglage': async () => { await navigator.clipboard.writeText(etat.reglages[action.dataset.cle]); bulle('Requête copiée'); },
+      'copier-reglage': async () => { await navigator.clipboard.writeText(requete(action.dataset.cle)); bulle('Requête copiée'); },
       'action-creer': async () => {
         const d = etat.demandes.find((x) => x.id === action.dataset.sujet);
         if (!d || !d.sujet.action_proposee) return;
