@@ -1212,3 +1212,22 @@ article.sujet .dossier-points > i.ebauche, article.sujet .dossier-points > i.a_c
 article.sujet .dossier-points > i.pret, article.sujet .dossier-points > i.valide { background: #4bb39a; }
 article.sujet .dossier-points > i.sans_objet { background: #cfcfcf; }
 article.sujet .dossier-points > small { font-size: 11px; color: var(--doux, #6b6b6b); margin-left: 6px; white-space: nowrap; }
+
+/* Accueil en trois colonnes */
+.accueil-trois { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr) minmax(0, .85fr); gap: 20px; align-items: start; margin-top: 22px; }
+.accueil-trois > .acc-col { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.accueil-trois > .acc-col > .carte.bloc { margin: 0; }
+.accueil-trois .ajout-rapide { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "titre titre" "rattache rattache" "date bouton"; }
+.accueil-trois .ajout-rapide > input[name="titre"] { grid-area: titre; }
+.accueil-trois .ajout-rapide > .rattache { grid-area: rattache; }
+.accueil-trois .ajout-rapide > input[name="echeance"] { grid-area: date; }
+.accueil-trois .ajout-rapide > button { grid-area: bouton; }
+.metier-accueil h3 { font-size: 14px; margin: 12px 0 6px; }
+.metier-accueil h3 small { font-weight: 400; color: var(--doux, #6b6b6b); margin-left: 4px; }
+.metier-accueil h3:first-of-type { margin-top: 4px; }
+.metier-accueil .bouton { margin-top: 12px; }
+.contra-accueil { padding: 8px 0; border-top: 1px solid var(--trait, #e6e2d8); }
+.contra-accueil:first-of-type { border-top: 0; }
+.contra-accueil p { margin: 4px 0 2px; font-size: 14px; }
+@media (max-width: 1250px) { .accueil-trois { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); } .accueil-trois > .acc-col:last-child { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); } }
+@media (max-width: 800px) { .accueil-trois { grid-template-columns: 1fr; } }

@@ -1,12 +1,12 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=77';
-import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=77';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=77';
-import { rendreMarkdown } from './markdown.js?v=77';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=77';
-import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=77';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=77';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=78';
+import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=78';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=78';
+import { rendreMarkdown } from './markdown.js?v=78';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=78';
+import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=78';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=78';
 
-const VERSION = '77';
+const VERSION = '78';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -766,12 +766,16 @@ function vueAujourdhui() {
   const prets = etat.demandes.filter((d) => d.sujet.avancement_metier && !d.finie);
   const silences = sansNouvelles();
   const contradictions = (etat.questions || []).filter((q) => q.statut === 'ouverte' && q.nature === 'contradiction');
-  const compteur = (nb, un, plusieurs, lien, classe = '') => `<a class="compteur ${classe} ${nb ? '' : 'nul'}" href="${lien}"><b>${nb}</b><span>${nb > 1 ? plusieurs : un}</span></a>`;
-  const compteurs = `<nav class="compteurs" aria-label="À surveiller">
-    ${compteur(nbRegul, 'à régulariser', 'à régulariser', '#tickets/regul', 'regul')}
-    ${compteur(prets.length, 'avancement à envoyer', 'avancements à envoyer', '#metier')}
-    ${compteur(silences.length, 'sans nouvelles au métier', 'sans nouvelles au métier', '#metier')}
-    ${compteur(contradictions.length, 'contradiction à trancher', 'contradictions à trancher', '#interlocuteurs')}</nav>`;
+  const pluriel = (v, un, plusieurs) => `<li><b>${v}</b>${v > 1 ? plusieurs : un}</li>`;
+  const widgetRegul = `<section class="carte bloc regul"><h2>À régulariser</h2>
+    ${nbRegul ? `<ul>${r.retards.length ? pluriel(r.retards.length, 'échéance dépassée', 'échéances dépassées') : ''}${r.sansCriticite.length ? pluriel(r.sansCriticite.length, 'criticité manquante', 'criticités manquantes') : ''}${r.sansAction.length ? pluriel(r.sansAction.length, 'demande sans prochaine action', 'demandes sans prochaine action') : ''}${r.statuts.length ? pluriel(r.statuts.length, 'statut Jira à corriger', 'statuts Jira à corriger') : ''}</ul>
+    <a class="bouton" href="#tickets/regul">Voir la liste</a>` : '<p class="doux">Rien à régulariser.</p>'}</section>`;
+  const widgetMetier = `<section class="carte bloc metier-accueil"><h2>Métier</h2>
+    ${prets.length ? `<h3>Avancements à envoyer <small>${prets.length}</small></h3><div class="puces-pretes">${prets.sort((a, b) => Number(b.cle.split('-')[1]) - Number(a.cle.split('-')[1])).map((d) => puceNumevo(d, true)).join('')}</div>` : ''}
+    ${silences.length ? `<h3>Sans nouvelles depuis longtemps <small>${silences.length}</small></h3><div class="silences">${silences.slice(0, 6).map(({ d, jours, jamais }) => `<div class="silence" data-aller="demande/${n(d.cle)}" tabindex="0">${puceNumevo(d)}<span>${n(d.titre)}</span><time>${jamais ? 'jamais' : `${Math.round(jours / 5)} sem.`}</time></div>`).join('')}${silences.length > 6 ? `<p class="doux">et ${silences.length - 6} autre${silences.length - 6 > 1 ? 's' : ''}</p>` : ''}</div>` : ''}
+    ${prets.length || silences.length ? '<a class="bouton second" href="#metier">Ouvrir les points métier</a>' : '<p class="doux">Le métier est à jour.</p>'}</section>`;
+  const widgetContra = `<section class="carte bloc"><h2>Contradictions à trancher</h2>
+    ${contradictions.length ? contradictions.map((q) => { const d = etat.demandes.find((x) => x.id === q.sujet_id); return `<div class="contra-accueil">${d ? puceNumevo(d, true) : ''}<p>${n(q.texte)}</p>${q.destinataire ? `<small class="doux">À ${n(q.destinataire)}</small>` : ''}</div>`; }).join('') : '<p class="doux">Aucune.</p>'}</section>`;
 
   const nbJour = ouvertesJour.length + proposees.length;
   return `${entete(dateLongue.charAt(0).toUpperCase() + dateLongue.slice(1), sousTitre, anneau)}
@@ -779,20 +783,24 @@ function vueAujourdhui() {
     <div class="contrat">${slots}</div>
     ${choixContrat}
     ${blocReprises}
-    ${compteurs}
-    <div class="deux-colonnes">
-      <div>
+    <div class="accueil-trois">
+      <div class="acc-col">
         <section class="carte bloc aujourdhui-liste"><div class="titre-bloc"><h2>Aujourd'hui</h2><small>${nbJour ? `${nbJour} à faire` : 'rien d\'autre de prévu'}</small><a class="bouton second petit pousse" href="#taches">Toutes les tâches</a></div>
           ${ajoutRapide(jour)}
           <ul class="taches">${ouvertesJour.map((t) => ligneTache(t, { contexte: true, action: actionDe.get(t.id) })).join('')}${proposees.map(ligneProposee).join('')}${faitesJour.map((t) => ligneTache(t, { contexte: true })).join('')}</ul>
           ${!nbJour && !faitesJour.length ? '<p class="doux">Rien pour aujourd\'hui. Ajoute une tâche ci-dessus ou choisis tes engagements.</p>' : ''}</section>
+      </div>
+      <div class="acc-col">
+        ${etat.routines.length ? `<section class="carte bloc"><h2>Ça a bougé</h2>${blocRoutine(etat.routines[0])}
+          ${etat.routines.length > 1 ? '<a class="bouton second" href="#routines">Voir plus</a>' : ''}</section>` : ''}
         <section class="carte bloc"><h2>Derniers commentaires</h2><div class="fil">${fil || '<p class="doux" style="margin:0">Aucun commentaire.</p>'}</div>
           ${commentaires.length ? '<a class="bouton second" href="#commentaires">Voir plus</a>' : ''}</section>
       </div>
-      <aside class="cote">
-        ${etat.routines.length ? `<section class="carte bloc"><h2>Ça a bougé</h2>${blocRoutine(etat.routines[0])}
-          ${etat.routines.length > 1 ? '<a class="bouton second" href="#routines">Voir plus</a>' : ''}</section>` : ''}
-      </aside>
+      <div class="acc-col">
+        ${widgetRegul}
+        ${widgetMetier}
+        ${widgetContra}
+      </div>
     </div>`;
 }
 
