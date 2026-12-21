@@ -1,12 +1,12 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=73';
-import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=73';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=73';
-import { rendreMarkdown } from './markdown.js?v=73';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=73';
-import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=73';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=73';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=74';
+import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=74';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=74';
+import { rendreMarkdown } from './markdown.js?v=74';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=74';
+import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=74';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=74';
 
-const VERSION = '73';
+const VERSION = '74';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -455,7 +455,7 @@ function afficherNav(actif) {
     </div>
     <i class="saut" aria-hidden="true"></i>
     <div class="onglets">${ESPACE_CONNAISSANCE.includes(actif) ? `${onglet('encyclopedie', 'Encyclopédie')}${onglet('glossaire', 'Glossaire')}${onglet('documents', 'Documents')}${onglet('decisions', 'Décisions')}${onglet('cas', 'Cas d\'usage')}${onglet('carnet', 'Carnet')}` : `
-      ${onglet('aujourdhui', 'Aujourd\'hui')}${onglet('agenda', 'À venir')}${onglet('demandes', 'Demandes')}${onglet('tableau', 'Tableau')}${onglet('projets', 'Projets')}${onglet('interlocuteurs', 'Interlocuteurs')}${onglet('metier', 'Métier')}${onglet('ateliers', 'Ateliers')}${onglet('recettes', 'Recettes')}${onglet('suivis', 'Suivis')}${onglet('hors', 'Hors tickets')}${onglet('tickets', 'Tickets')}`}
+      ${onglet('aujourdhui', 'Aujourd\'hui')}${onglet('agenda', 'À venir')}${onglet('demandes', 'Demandes')}${onglet('tableau', 'Tableau')}${onglet('projets', 'Projets')}${onglet('interlocuteurs', 'Interlocuteurs')}${onglet('metier', 'Métier')}${onglet('ateliers', 'Ateliers')}${onglet('suivis', 'Suivis')}${onglet('hors', 'Hors tickets')}${onglet('tickets', 'Tickets')}`}
     </div>`;
 }
 
