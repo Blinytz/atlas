@@ -10,6 +10,13 @@
   const boite = document.createElement('div');
   boite.style.cssText = 'position:fixed;top:16px;right:16px;z-index:100000;width:360px;padding:14px 16px;background:#fff;color:#172b4d;border:2px solid #425464;border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.25);font:14px/1.45 Arial,sans-serif';
   boite.innerHTML = '<strong style="display:block;margin-bottom:6px">Import vers Atlas</strong><div class="atlas-texte"></div><div class="atlas-detail" style="margin-top:6px;color:#5e6c84;font-size:12.5px"></div>';
+  const croix = document.createElement('button');
+  croix.textContent = '×';
+  croix.title = 'Fermer';
+  croix.style.cssText = 'position:absolute;top:6px;right:8px;border:0;background:none;font-size:20px;line-height:1;color:#5e6c84;cursor:pointer';
+  croix.onclick = () => { boite.remove(); window.__atlasPont = null; };
+  boite.style.position = 'fixed';
+  boite.appendChild(croix);
   document.body.appendChild(boite);
   const zone = boite.querySelector('.atlas-texte');
   const detail = boite.querySelector('.atlas-detail');
@@ -25,7 +32,7 @@
   window.__atlasPont = { afficher };
 
   if (!atlas || atlas.closed) {
-    afficher("Cet onglet n'a pas été ouvert par Atlas.", "Dans Atlas, page Importer, clique sur « Ouvrir Jira pour l'import », puis relance le favori dans l'onglet qui s'ouvre.");
+    afficher(/jira/i.test(location.hostname) ? "Cet onglet Jira n'a pas été ouvert par Atlas." : "Ce favori se lance depuis l'onglet Jira ouvert par Atlas.", "Dans Atlas, page Importer, clique sur « Ouvrir Jira pour l'import », puis clique sur le favori dans l'onglet Jira qui s'ouvre.");
     window.__atlasPont = null;
     return;
   }
