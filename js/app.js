@@ -1,11 +1,11 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=68';
-import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=68';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=68';
-import { rendreMarkdown } from './markdown.js?v=68';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=68';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=68';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=69';
+import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=69';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=69';
+import { rendreMarkdown } from './markdown.js?v=69';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=69';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=69';
 
-const VERSION = '68';
+const VERSION = '69';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -2415,13 +2415,13 @@ function vueImport() {
     <div id="recap-import">${recapImport()}</div>
     <div class="pile">
       <div class="carte import-direct"><h2>Importer depuis Jira</h2>
-        <p class="doux">Ouvre Jira sur l'import courant. Dans l'onglet Jira, clique ensuite sur le favori « Atlas » : les tickets, commentaires et pièces jointes arrivent ici sans fichier.</p>
+        <p class="doux">Ouvre Jira sur l'import courant. Dans l'onglet Jira, clique ensuite sur le favori « 📥 Import Atlas » : les tickets, commentaires et pièces jointes arrivent ici sans fichier.</p>
         <div class="boutons"><button type="button" class="bouton" data-action="jira-ouvrir" data-cle="jql_hebdo">Ouvrir Jira pour l'import</button></div>
         <pre id="journal-import" class="journal" hidden></pre>
-        <details class="favori"><summary>Installer le favori « Atlas » (une seule fois)</summary>
+        <details class="favori"><summary>Installer le favori « 📥 Import Atlas » (une seule fois)</summary>
           <p>Affiche la barre de favoris d'Edge (Ctrl+Maj+B), puis fais glisser ce bouton dedans :</p>
-          <p><a class="bouton second" href="${n(codeFavori())}" data-favori>Atlas</a></p>
-          <p class="doux">Si le glisser ne marche pas : ajoute un favori quelconque, modifie-le, nomme-le « Atlas » et colle ce code à la place de l'adresse.</p>
+          <p><a class="bouton second" href="${n(codeFavori())}" data-favori>📥 Import Atlas</a></p>
+          <p class="doux">Si le glisser ne marche pas : ajoute un favori quelconque, modifie-le, nomme-le « 📥 Import Atlas » et colle ce code à la place de l'adresse.</p>
           <button type="button" class="bouton second petit" data-action="favori-copier">Copier le code du favori</button></details></div>
       <div class="carte"><h2>Déposer un export</h2>
         <p class="doux">Export Jira au format CSV (tous les champs).</p>
@@ -2570,7 +2570,7 @@ async function importer(bouton) {
 }
 
 // ---------- Import direct depuis Jira ----------
-// Atlas ouvre Jira dans un onglet ; le favori « Atlas » y charge pont-jira.js, qui lit les tickets
+// Atlas ouvre Jira dans un onglet ; le favori « Import Atlas » y charge pont-jira.js, qui lit les tickets
 // par l'API de Jira (session de l'utilisateur) et les renvoie ici par postMessage.
 
 const TAILLE_MAX_PIECE = 15 * 1024 * 1024;
@@ -2590,7 +2590,7 @@ function ouvrirJiraImport(cle) {
   pontJira = { fenetre, origine: new URL(adresse).origin, cle, attentePieces: null };
   const journal = journalImport();
   journal('Jira est ouvert dans un nouvel onglet.');
-  journal('Une fois la liste des tickets affichée, clique sur le favori « Atlas » dans cet onglet.');
+  journal('Une fois la liste des tickets affichée, clique sur le favori « 📥 Import Atlas » dans cet onglet.');
 }
 function versPont(message) { if (pontJira && pontJira.fenetre && !pontJira.fenetre.closed) pontJira.fenetre.postMessage(message, pontJira.origine); }
 

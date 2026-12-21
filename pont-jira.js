@@ -1,4 +1,4 @@
-// Pont entre Jira et Atlas, chargé par le favori « Atlas » depuis un onglet Jira ouvert par Atlas.
+// Pont entre Jira et Atlas, chargé par le favori « Import Atlas » depuis un onglet Jira ouvert par Atlas.
 // Il lit les tickets de la requête affichée par l'API de Jira (avec la session déjà ouverte),
 // puis les transmet à l'onglet Atlas qui l'a ouvert. Rien n'est envoyé ailleurs.
 (function () {
