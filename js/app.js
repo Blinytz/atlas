@@ -1,11 +1,12 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=71';
-import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=71';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=71';
-import { rendreMarkdown } from './markdown.js?v=71';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=71';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=71';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=72';
+import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=72';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=72';
+import { rendreMarkdown } from './markdown.js?v=72';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=72';
+import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=72';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=72';
 
-const VERSION = '71';
+const VERSION = '72';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -2178,7 +2179,7 @@ async function rechercher() {
     const [tickets, notes, pieces] = await Promise.all([
       verifier(base.from('atlas_tickets').select('cle').textSearch('recherche', texte, options).limit(500), 'Recherche dans les tickets'),
       verifier(base.from('atlas_notes').select('ticket_cle').textSearch('recherche', texte, options).limit(2000), 'Recherche dans les notes'),
-      verifier(base.from('atlas_pieces_jointes').select('ticket_cle').ilike('nom', motif).limit(500), 'Recherche dans les pièces jointes'),
+      verifier(base.from('atlas_pieces_jointes').select('ticket_cle').or(`nom.ilike.${motif.replace(/[,()]/g, ' ')},texte.ilike.${motif.replace(/[,()]/g, ' ')}`).limit(500), 'Recherche dans les pièces jointes'),
     ]);
     if (etat.texteRecherche.trim() !== texte) return;
     tickets.forEach((r) => noter(r.cle, 'descriptif'));
@@ -2354,7 +2355,7 @@ async function panneauTicket(cle) {
     const [tickets, notes, pieces, sortants, entrants] = await Promise.all([
       verifier(base.from('atlas_tickets').select('*').eq('cle', cle), 'Lecture du ticket'),
       verifier(base.from('atlas_notes').select('id,ticket_cle,date_note,auteur,provenance,texte').eq('ticket_cle', cle).order('date_note', { ascending: false }), 'Lecture des notes'),
-      verifier(base.from('atlas_pieces_jointes').select('date_pj,auteur,nom,url,chemin').eq('ticket_cle', cle).order('date_pj', { ascending: false }), 'Lecture des pièces jointes'),
+      verifier(base.from('atlas_pieces_jointes').select('date_pj,auteur,nom,url,chemin,texte').eq('ticket_cle', cle).order('date_pj', { ascending: false }), 'Lecture des pièces jointes'),
       verifier(base.from('atlas_liens').select('cible,type').eq('source', cle), 'Lecture des liens'),
       verifier(base.from('atlas_liens').select('source,type').eq('cible', cle), 'Lecture des liens'),
     ]);
@@ -2372,7 +2373,7 @@ async function panneauTicket(cle) {
     const champs = Object.entries(t.champs || {}).map(([nom, valeur]) => `<dt>${n(nom)}</dt><dd class="texte-jira">${rendreTexteJira(liste(valeur))}</dd>`).join('');
     const listePieces = pieces.map((p) => {
       const sur = /^https?:\/\//i.test(p.url || '');
-      if (p.chemin) return `<div class="ligne-ticket"><a class="resume" href="#" data-action="piece-ouvrir" data-chemin="${n(p.chemin)}">${n(p.nom)}</a><span class="doux" style="font-size:12.5px">${dateCourte(p.date_pj)}${p.auteur ? `, ${n(p.auteur)}` : ''}</span>${sur ? `<a class="jira" href="${n(p.url)}" target="_blank" rel="noopener noreferrer">Jira</a>` : ''}</div>`;
+      if (p.chemin) return `<div class="ligne-ticket"><a class="resume" href="#" data-action="piece-ouvrir" data-chemin="${n(p.chemin)}">${n(p.nom)}</a><span class="doux" style="font-size:12.5px">${dateCourte(p.date_pj)}${p.auteur ? `, ${n(p.auteur)}` : ''}</span>${sur ? `<a class="jira" href="${n(p.url)}" target="_blank" rel="noopener noreferrer">Jira</a>` : ''}</div>${p.texte ? `<details class="texte-pj"><summary>Texte lu</summary><pre>${n(p.texte)}</pre></details>` : ''}`;
       return `<div class="ligne-ticket">${sur ? `<a class="resume" href="${n(p.url)}" target="_blank" rel="noopener noreferrer">${n(p.nom)}</a>` : `<span class="resume">${n(p.nom)}</span>`}<span class="doux" style="font-size:12.5px">${dateCourte(p.date_pj)}${p.auteur ? `, ${n(p.auteur)}` : ''}</span></div>`;
     }).join('');
     const retard = t.echeance && t.echeance < aujourdhui() && ticketOuvert(t, etat.etats);
@@ -2416,7 +2417,7 @@ function vueImport() {
     <div class="pile">
       <div class="carte import-direct"><h2>Importer depuis Jira</h2>
         <p class="doux">Ouvre Jira sur l'import courant. Dans l'onglet Jira, clique ensuite sur le favori « 📥 Import Atlas » : les tickets, commentaires et pièces jointes arrivent ici sans fichier.</p>
-        <div class="boutons"><button type="button" class="bouton" data-action="jira-ouvrir" data-cle="jql_hebdo">Ouvrir Jira pour l'import</button></div>
+        <div class="boutons"><button type="button" class="bouton" data-action="jira-ouvrir" data-cle="jql_hebdo">Ouvrir Jira pour l'import</button><button type="button" class="bouton second" data-action="pj-extraire">Lire le texte des pièces jointes</button></div>
         <pre id="journal-import" class="journal" hidden></pre>
         <details class="favori"><summary>Installer le favori « 📥 Import Atlas » (une seule fois)</summary>
           <p>Affiche la barre de favoris d'Edge (Ctrl+Maj+B), puis fais glisser ce bouton dedans :</p>
@@ -2608,6 +2609,7 @@ async function recevoirJira(paquet) {
     const recap = await finirImport(avant, notes, journal);
     journal('Import terminé.');
     versPont({ type: 'atlas-fini', texte: `Import terminé : ${recap.avancees.length} demande(s) ont avancé, ${recap.nouvelles.length} nouvelle(s), ${notes} commentaire(s), ${copiees} pièce(s) jointe(s) copiée(s).` });
+    await extrairePiecesEnAttente(journal);
   } catch (e) {
     journal(`Erreur : ${e.message}`);
     versPont({ type: 'atlas-erreur', texte: e.message });
@@ -2653,6 +2655,40 @@ async function copierPieces(pieces, journal) {
   pontJira.attentePieces = null;
   journal(`  ${copiees} pièce(s) jointe(s) copiée(s) dans Atlas.`);
   return copiees;
+}
+/** Lit le texte des pièces jointes copiées qui ne l'ont pas encore été. Sans effet sur l'import s'il échoue. */
+let extractionEnCours = false;
+async function extrairePiecesEnAttente(journal = () => {}, limite = 200) {
+  if (extractionEnCours) return;
+  extractionEnCours = true;
+  try {
+    const pieces = await verifier(base.from('atlas_pieces_jointes').select('id,nom,chemin').not('chemin', 'is', null).is('texte_etat', null).order('date_pj', { ascending: false }).limit(limite), 'Lecture des pièces jointes');
+    if (!pieces.length) return;
+    journal(`Lecture du texte de ${pieces.length} pièce(s) jointe(s)…`);
+    let lues = 0;
+    for (const p of pieces) {
+      let maj;
+      if (!lisible(p.nom)) maj = { texte_etat: 'non_lu' };
+      else {
+        try {
+          const { data, error } = await base.storage.from('atlas-docs').download(p.chemin);
+          if (error) throw error;
+          const texte = await extraireTexte(data, p.nom);
+          maj = texte == null ? { texte_etat: 'non_lu' } : { texte: texte || null, texte_etat: texte ? 'ok' : 'vide' };
+          if (texte) lues += 1;
+        } catch (e) { maj = { texte_etat: 'erreur' }; }
+      }
+      await verifier(base.from('atlas_pieces_jointes').update({ ...maj, texte_le: new Date().toISOString() }).eq('id', p.id), 'Texte de la pièce jointe');
+    }
+    journal(`  Texte lu dans ${lues} pièce(s) jointe(s).`);
+    const zone = $('#pj-attente');
+    if (zone) zone.textContent = '';
+  } catch (e) {
+    journal(`  Lecture des pièces jointes interrompue : ${e.message}`);
+  } finally {
+    extractionEnCours = false;
+    await liberer();
+  }
 }
 window.addEventListener('message', (e) => {
   // Seul Jira (origine des réglages) est écouté. Atlas a pu être rechargé depuis l'ouverture de l'onglet : on reprend alors la fenêtre émettrice.
@@ -2999,6 +3035,7 @@ document.addEventListener('click', (evenement) => {
       'tickets-effacer': () => { etat.filtresTickets = { portee: 'tous', projet: '', theme: '', ouverts: false }; etat.recherche = null; etat.texteRecherche = ''; etat.infoRecherche = ''; if (location.hash !== '#tickets') location.hash = '#tickets'; else dessinerFond(); },
       'importer': () => importer(action),
       'jira-ouvrir': () => ouvrirJiraImport(action.dataset.cle),
+      'pj-extraire': async () => { action.disabled = true; const journal = journalImport(); await extrairePiecesEnAttente(journal, 500); journal('Lecture terminée.'); action.disabled = false; },
       'favori-copier': async () => { await navigator.clipboard.writeText(codeFavori()); bulle('Code du favori copié'); },
       'piece-ouvrir': async () => {
         const fenetre = window.open('', '_blank');

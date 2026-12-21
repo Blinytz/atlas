@@ -1115,3 +1115,6 @@ body.k-depot-actif .k-depot-voile { display: grid; }
 .import-direct .favori summary { cursor: pointer; color: var(--doux, #5e6c84); font-size: 13.5px; }
 .import-direct .favori p { margin: 8px 0; }
 .import-direct [data-favori] { cursor: grab; }
+.texte-pj { margin: 2px 0 8px; font-size: 13px; }
+.texte-pj summary { cursor: pointer; color: var(--doux, #5e6c84); }
+.texte-pj pre { white-space: pre-wrap; max-height: 300px; overflow: auto; background: var(--fond-doux, #f6f7f9); padding: 8px 10px; border-radius: 6px; font-size: 12.5px; }
