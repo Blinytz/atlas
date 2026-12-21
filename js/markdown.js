@@ -1,6 +1,6 @@
 // Rendu Markdown réduit pour les fiches de l'encyclopédie : titres, paragraphes, listes, tableaux,
 // citations, gras, italique, code, liens, renvois aux sources [^n] et liens vers d'autres fiches [[slug]].
-import { neutraliser as n } from './texte.js?v=69';
+import { neutraliser as n } from './texte.js?v=70';
 
 function enLigne(texte) {
   return n(texte)

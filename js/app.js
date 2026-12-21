@@ -1,11 +1,11 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=69';
-import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=69';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=69';
-import { rendreMarkdown } from './markdown.js?v=69';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=69';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=69';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=70';
+import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=70';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=70';
+import { rendreMarkdown } from './markdown.js?v=70';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=70';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=70';
 
-const VERSION = '69';
+const VERSION = '70';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -2655,8 +2655,13 @@ async function copierPieces(pieces, journal) {
   return copiees;
 }
 window.addEventListener('message', (e) => {
-  if (!pontJira || e.source !== pontJira.fenetre || e.origin !== pontJira.origine) return;
+  // Seul Jira (origine des réglages) est écouté. Atlas a pu être rechargé depuis l'ouverture de l'onglet : on reprend alors la fenêtre émettrice.
+  let origineJira = null;
+  try { origineJira = etat.reglages.jira_adresse ? new URL(etat.reglages.jira_adresse).origin : null; } catch (x) { origineJira = null; }
+  if (!origineJira || e.origin !== origineJira || !e.source) return;
   const m = e.data || {};
+  if (m.type === 'atlas-jira' && (!pontJira || pontJira.fenetre !== e.source)) pontJira = { fenetre: e.source, origine: e.origin, cle: 'jql_hebdo', attentePieces: null };
+  if (!pontJira || e.source !== pontJira.fenetre) return;
   if (m.type === 'atlas-jira') recevoirJira(m);
   else if (m.type === 'atlas-piece' && pontJira.attentePieces) pontJira.attentePieces.recevoir(m);
   else if (m.type === 'atlas-pieces-fin' && pontJira.attentePieces) pontJira.attentePieces.fini();
