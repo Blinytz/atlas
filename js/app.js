@@ -1,12 +1,12 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=78';
-import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=78';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=78';
-import { rendreMarkdown } from './markdown.js?v=78';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=78';
-import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=78';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=78';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=79';
+import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=79';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=79';
+import { rendreMarkdown } from './markdown.js?v=79';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=79';
+import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=79';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=79';
 
-const VERSION = '78';
+const VERSION = '79';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -442,6 +442,8 @@ const ESPACE_CONNAISSANCE = ['encyclopedie', 'glossaire', 'documents', 'decision
 function afficherNav(actif) {
   const r = aRegulariser();
   const total = new Set([...r.retards, ...r.sansCriticite, ...r.sansAction, ...r.statuts].map((t) => t.cle)).size;
+  const groupeTickets = ['demandes', 'tableau', 'suivis', 'tickets'].includes(actif);
+  const ongletTickets = `<a class="entree ${groupeTickets ? 'ici' : ''}" href="#demandes"><span class="nom">Tickets</span></a>`;
   const onglet = (hash, nom) => `<a class="entree ${actif === hash ? 'ici' : ''}" href="#${hash}"><span class="nom">${nom}</span></a>`;
   $('#nav').innerHTML = `
     <a class="logo" href="#aujourdhui"><svg viewBox="0 0 28 28" fill="none" aria-hidden="true"><circle cx="14" cy="14" r="12.5" stroke="currentColor" stroke-width="2"/><path d="M18.8 9.2 15.6 15.6 9.2 18.8 12.4 12.4z" fill="#f4c64f" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>Atlas</a>
@@ -457,10 +459,15 @@ function afficherNav(actif) {
     </div>
     <i class="saut" aria-hidden="true"></i>
     <div class="onglets">${ESPACE_CONNAISSANCE.includes(actif) ? `${onglet('encyclopedie', 'Encyclopédie')}${onglet('glossaire', 'Glossaire')}${onglet('documents', 'Documents')}${onglet('decisions', 'Décisions')}${onglet('cas', 'Cas d\'usage')}` : `
-      ${onglet('aujourdhui', 'Aujourd\'hui')}${onglet('taches', 'Tâches')}${onglet('demandes', 'Demandes')}${onglet('tableau', 'Tableau')}${onglet('projets', 'Projets')}${onglet('interlocuteurs', 'Interlocuteurs')}${onglet('metier', 'Métier')}${onglet('ateliers', 'Ateliers')}${onglet('suivis', 'Suivis')}${onglet('tickets', 'Tickets')}`}
+      ${onglet('aujourdhui', 'Aujourd\'hui')}${onglet('taches', 'Tâches')}${ongletTickets}${onglet('projets', 'Projets')}${onglet('interlocuteurs', 'Interlocuteurs')}${onglet('metier', 'Métier')}${onglet('ateliers', 'Ateliers')}`}
     </div>`;
 }
 
+/** Bascule de l'onglet Tickets : les quatre façons de regarder le suivi des tickets. */
+function barreTickets(ici) {
+  const vues = [['demandes', '#demandes', 'Mes demandes'], ['tableau', '#tableau', 'Tableau'], ['suivis', '#suivis', 'Suivies'], ['tickets', '#tickets', 'Liste brute']];
+  return `<nav class="barre-tickets" aria-label="Affichage des tickets">${vues.map(([cle, lien, nom]) => `<a class="${cle === ici ? 'ici' : ''}" href="${lien}">${nom}</a>`).join('')}</nav>`;
+}
 function entete(titre, sousTitre = '', droite = '') {
   return `<header class="haut"><div><h1>${n(titre)}</h1>${sousTitre ? `<p>${n(sousTitre)}</p>` : ''}</div>${droite}</header>`;
 }
@@ -1773,7 +1780,7 @@ function vueDemandes() {
   }).join('');
   const etapes = `<div><span class="famille">Étape</span>${ETAPES.filter((e) => visibles.some((d) => d.etape === e)).map((e) => puce('etape', e, liste.filter((d) => d.etape === e).length)).join('')}</div>`;
   const resume = filtres.length ? `${liste.length} demande${liste.length > 1 ? 's' : ''} pour ${filtres.map((f) => f.nom).join(' et ')}` : `${liste.length} demande${liste.length > 1 ? 's' : ''}, une carte par NUMEVO`;
-  return `${entete('Demandes', resume)}
+  return `${entete('Tickets', resume)}${barreTickets('demandes')}
     <div class="filtres">${lignes}${etapes}
       <div><label class="case"><input type="checkbox" data-action="demandes-finies" ${etat.demandesFinies ? 'checked' : ''}> Montrer aussi les demandes livrées ou abandonnées</label>
       ${filtres.length ? '<a class="bouton second petit" href="#demandes">Effacer les filtres</a>' : ''}</div>
@@ -1834,7 +1841,7 @@ function vueTableau() {
       + (sans.length ? colonne(SANS_GROUPE[mode], sans, 'var(--f-aucune)') : '');
     nombre = noms.length + (sans.length ? 1 : 0);
   }
-  return `${entete('Tableau', '', bascule)}
+  return `${entete('Tickets', '', bascule)}${barreTickets('tableau')}
     ${legendeFiliales()}
     <div class="tableau" style="margin-top:12px;grid-template-columns:repeat(${Math.max(nombre, 1)}, minmax(${mode === 'etape' ? 168 : 200}px, 1fr))">${colonnes}</div>`;
 }
@@ -2016,7 +2023,7 @@ function vueSuivis() {
   const demandes = etat.demandes.filter((d) => d.sujet.suivi && !d.finie)
     .sort((a, b) => String(b.derniereActivite || '').localeCompare(String(a.derniereActivite || '')));
   const seuls = ticketsSuivis();
-  return `${entete('Suivis', `${demandes.length} demande${demandes.length > 1 ? 's' : ''}`)}
+  return `${entete('Tickets', `${demandes.length} demande${demandes.length > 1 ? 's' : ''} suivie${demandes.length > 1 ? 's' : ''}`)}${barreTickets('suivis')}
     <section class="grille">${demandes.map((d) => carteDemande(d)).join('') || '<p class="vide">Aucune demande suivie.</p>'}</section>
     ${seuls.length ? `<div class="titre"><h2>Tickets seuls</h2></div><section class="carte liste-tickets">${seuls.map((t) => {
     const e = etapeTicket(t, etat.etats);
@@ -2212,7 +2219,7 @@ function vueTickets() {
   const f = etat.filtresTickets;
   const projets = [...new Set(etat.tickets.map((t) => t.projet))].sort();
   const { html, compte } = listeTickets();
-  return `${entete(f.portee === 'regul' && !etat.recherche ? 'À régulariser' : 'Tous les tickets', '')}
+  return `${f.portee === 'regul' && !etat.recherche ? entete('À régulariser', '') : `${entete('Tickets', '')}${barreTickets('tickets')}`}
     <div class="barre-filtres">
       <label>Portée<select data-filtre="portee">
         ${[['miens', 'Mes tickets'], ['suivis', 'Tickets suivis'], ['tous', 'Tous, liés compris'], ['regul', 'À régulariser']].map(([v, l]) => `<option value="${v}" ${f.portee === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
