@@ -1,12 +1,12 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=72';
-import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=72';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=72';
-import { rendreMarkdown } from './markdown.js?v=72';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=72';
-import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=72';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=72';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=73';
+import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=73';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=73';
+import { rendreMarkdown } from './markdown.js?v=73';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=73';
+import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=73';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=73';
 
-const VERSION = '72';
+const VERSION = '73';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -876,7 +876,8 @@ function blocCasDependances(d) {
   const deps = dependancesDe(d);
   const ligneCas = (x) => `<div class="ligne-cas ${x.role}"><span class="tampon ${x.role === 'principal' ? 'principal' : ''}">${x.role === 'principal' ? 'Principal' : 'Secondaire'}</span><a href="#cas/${x.cas.id}"><b>${n(libelleCas(x.cas))}</b></a><small class="doux">${n(x.cas.macro_process || '')}${x.cas.process ? `, ${n(x.cas.process)}` : ''}</small><span class="confiance ${x.confiance}" title="${n(x.motif || '')}">Confiance ${n(x.confiance)}</span>${x.cas.statut === 'retire' ? '<span class="tampon">Retiré du registre</span>' : ''}</div>`;
   const ligneDep = (x) => `<div class="ligne-dep" data-aller="demande/${n(x.autre.cle)}" tabindex="0">${puceNumevo(x.autre)}<span class="quoi"><b>${n(x.autre.titre)}</b><small><span class="nature">${n(NATURES_DEP[x.nature] || x.nature)}</span> ${n(x.raison)}</small></span></div>`;
-  return `<div class="section"><h3>Cas d'usage <small>${cas.length || ''}</small></h3><div class="carte">${cas.map(ligneCas).join('') || '<p class="doux" style="margin:0">Pas encore rattachée à un cas d\'usage.</p>'}</div></div>
+  const impact = d.sujet.analyse_impact ? `<div class="section"><h3>Analyse d'impact <small>${d.sujet.analyse_impact_maj ? dateCourte(d.sujet.analyse_impact_maj) : ''}</small></h3><div class="carte contenu-fiche">${rendreMarkdown(d.sujet.analyse_impact)}</div></div>` : '';
+  return `${impact}<div class="section"><h3>Cas d'usage <small>${cas.length || ''}</small></h3><div class="carte">${cas.map(ligneCas).join('') || '<p class="doux" style="margin:0">Pas encore rattachée à un cas d\'usage.</p>'}</div></div>
     ${deps.length ? `<div class="section"><h3>Dépendances <small>${deps.length}</small></h3><div class="carte">${deps.map(ligneDep).join('')}</div></div>` : ''}`;
 }
 function blocDossier(d) {

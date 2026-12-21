@@ -1,7 +1,7 @@
 // Texte des pièces jointes Jira, extrait dans le navigateur (aucun service payant).
 // PDF, Word, PowerPoint, Excel et texte : le même extracteur que la bibliothèque de documents.
 // Images : reconnaissance de texte (tesseract.js, chargé à la demande depuis jsDelivr, en français).
-import { extraireDocument } from './extraction.js?v=72';
+import { extraireDocument } from './extraction.js?v=73';
 
 const TEXTE_MAX = 60000;
 const TESSERACT = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';
