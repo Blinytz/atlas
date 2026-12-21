@@ -224,3 +224,112 @@ export function filtrer(donnees, cles) {
     nommes: donnees.nommes.filter((c) => cles.has(c)),
   };
 }
+
+/** Date-heure ISO de l'API Jira vers { date, iso } en heure locale, à la minute, comme l'export CSV (même empreinte des commentaires). */
+function depuisIso(valeur) {
+  if (!valeur) return null;
+  const d = new Date(valeur);
+  if (Number.isNaN(d.getTime())) return null;
+  const p = (x) => String(x).padStart(2, '0');
+  const date = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return { date, iso: `${date}T${p(d.getHours())}:${p(d.getMinutes())}:00` };
+}
+
+/** Valeur d'un champ de l'API ramenée à du texte, comme dans l'export CSV. */
+function texteChamp(v) {
+  if (v == null || v === '') return [];
+  if (Array.isArray(v)) return v.flatMap(texteChamp);
+  if (typeof v !== 'object') return [String(v)];
+  if (v.value != null) return [v.child && v.child.value ? `${v.value} - ${v.child.value}` : String(v.value)];
+  if (v.name != null) return [String(v.name)];
+  if (v.key != null) return [String(v.key)];
+  if (v.displayName != null) return [String(v.displayName)];
+  return [];
+}
+
+/**
+ * Transforme le paquet envoyé par le pont Jira (API REST) dans le même format que convertirExport.
+ * paquet : { tickets (issues de /search), noms (id de champ vers nom), observes (clés) }.
+ */
+export function convertirApi(paquet, identifiant) {
+  const noms = paquet.noms || {};
+  const observes = new Set(paquet.observes || []);
+  const tickets = [];
+  const liens = [];
+  const notes = [];
+  const piecesJointes = [];
+  const nommes = [];
+  for (const issue of paquet.tickets || []) {
+    const cle = issue.key;
+    const f = issue.fields || {};
+    const perso = (nom) => {
+      const id = Object.keys(noms).find((k) => k.startsWith('customfield_') && noms[k] === nom);
+      return id ? f[id] : null;
+    };
+    const champs = {};
+    for (const [id, valeur] of Object.entries(f)) {
+      if (!id.startsWith('customfield_') || !noms[id] || CHAMPS_IGNORES.has(noms[id])) continue;
+      const v = texteChamp(valeur);
+      if (v.length) champs[noms[id]] = v.length === 1 ? v[0] : v;
+    }
+    const responsable = f.assignee ? f.assignee.name : null;
+    const rapporteur = f.reporter ? f.reporter.name : null;
+    const criticite = Number.parseInt(texteChamp(perso('Criticité'))[0] || '', 10);
+    const horodatage = (x) => { const d = depuisIso(x); return d ? versHorodatage(d) : null; };
+    tickets.push({
+      cle,
+      projet: f.project ? f.project.key : cle.split('-')[0],
+      resume: f.summary || null,
+      type: f.issuetype ? f.issuetype.name : null,
+      etat_jira: f.status ? f.status.name : null,
+      responsable,
+      rapporteur,
+      priorite: f.priority ? f.priority.name : null,
+      priorite_metier: texteChamp(perso('Priorité métier'))[0] || null,
+      criticite: Number.isNaN(criticite) ? null : criticite,
+      echeance: f.duedate || null,
+      cree_le: horodatage(f.created),
+      maj_jira: horodatage(f.updated),
+      resolu_le: horodatage(f.resolutiondate),
+      descriptif: (f.description || '').trim() || null,
+      champs,
+      etiquettes: f.labels || [],
+      composants: (f.components || []).map((c) => c.name),
+      filiales: texteChamp(perso('Filiales concernées')),
+    });
+    if (identifiant && (responsable === identifiant || rapporteur === identifiant || observes.has(cle))) nommes.push(cle);
+
+    for (const l of f.issuelinks || []) {
+      const autre = l.outwardIssue || l.inwardIssue;
+      if (autre && autre.key && autre.key !== cle && l.type) liens.push({ source: cle, cible: autre.key, type: l.type.name });
+    }
+    const epic = texteChamp(perso('Epic Link'))[0];
+    if (epic && /^[A-Z][A-Z0-9]*-\d+$/.test(epic) && epic !== cle) liens.push({ source: cle, cible: epic, type: 'Epic Link' });
+
+    for (const c of (f.comment && f.comment.comments) || []) {
+      const texteNote = (c.body || '').trim();
+      if (!texteNote) continue;
+      const d = depuisIso(c.created);
+      const auteur = c.author ? c.author.name : null;
+      notes.push({
+        ticket_cle: cle,
+        date_note: versHorodatage(d) || new Date().toISOString(),
+        auteur,
+        provenance: 'jira',
+        texte: texteNote,
+        empreinte: empreinte(`${d ? d.iso : ''}|${auteur || ''}|${texteNote}`),
+      });
+    }
+    for (const a of f.attachment || []) {
+      piecesJointes.push({ ticket_cle: cle, date_pj: horodatage(a.created), auteur: a.author ? a.author.name : null, nom: a.filename, url: a.content, taille: a.size ?? null, type_mime: a.mimeType || null });
+    }
+  }
+  const dedoublonner = (liste, cleDe) => [...new Map(liste.map((x) => [cleDe(x), x])).values()];
+  return {
+    tickets: dedoublonner(tickets, (t) => t.cle),
+    liens: dedoublonner(liens, (x) => `${x.source}|${x.cible}|${x.type}`),
+    notes: dedoublonner(notes, (n) => `${n.ticket_cle}|${n.empreinte}`),
+    piecesJointes: dedoublonner(piecesJointes, (p) => `${p.ticket_cle}|${p.url}`),
+    nommes,
+  };
+}

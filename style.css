@@ -1080,3 +1080,38 @@ body.k-depot-actif .k-depot-voile { display: grid; }
 .k-menu-filiales[open] > summary { background: var(--creux); }
 .k-menu-filiales .k-menu-corps { left: 0; right: auto; width: 250px; display: grid; gap: 4px; }
 .k-case { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--encre); padding: 3px 0; cursor: pointer; }
+
+/* Questions à trancher, cas d'usage, dépendances, dossier de livrables */
+.tampon.a-trancher { color: var(--retard); transform: none; }
+.question.contradiction p { color: var(--encre); }
+.attente.contradiction .quoi small { color: var(--retard); }
+.ajout-question select { font: inherit; padding: 6px 8px; border: 1px solid var(--trait); border-radius: 8px; background: var(--terre); color: var(--encre); }
+.ligne-cas { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; padding: 8px 0; border-bottom: 1px solid var(--trait); }
+.ligne-cas:last-child, .ligne-dep:last-child { border-bottom: 0; }
+.ligne-cas .tampon { transform: none; color: var(--encre-douce); }
+.ligne-cas .tampon.principal { color: var(--attente); }
+.ligne-cas a { color: var(--encre); }
+.confiance { font-size: 12px; color: var(--encre-douce); margin-left: auto; }
+.confiance.forte { color: var(--livre); } .confiance.faible { color: var(--retard); }
+.ligne-dep { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--trait); cursor: pointer; }
+.ligne-dep .quoi { display: grid; gap: 2px; }
+.ligne-dep small { color: var(--encre-douce); }
+.ligne-dep .nature { font-weight: 700; color: var(--attente); margin-right: 4px; }
+.dossier .livrable { border-bottom: 1px solid var(--trait); padding: 6px 0; }
+.dossier .livrable:last-child { border-bottom: 0; }
+.dossier summary { display: flex; align-items: baseline; gap: 10px; cursor: pointer; list-style: none; }
+.dossier summary::-webkit-details-marker { display: none; }
+.dossier .livrable[open] summary { margin-bottom: 8px; }
+.etat-livrable { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 8px; min-width: 82px; text-align: center; background: var(--creux); color: var(--encre-douce); }
+.etat-livrable.ebauche, .etat-livrable.a_completer { background: var(--attente-fond); color: var(--attente); }
+.etat-livrable.pret, .etat-livrable.valide { background: color-mix(in srgb, var(--livre) 18%, transparent); color: var(--livre); }
+.dossier .manques { background: var(--retard-fond); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px; }
+.dossier .manques .etiq { color: var(--retard); }
+.sources-livrable { font-size: 12px; margin-top: 6px; }
+
+/* Import direct depuis Jira */
+.import-direct .boutons { margin: 10px 0 4px; }
+.import-direct .favori { margin-top: 14px; }
+.import-direct .favori summary { cursor: pointer; color: var(--doux, #5e6c84); font-size: 13.5px; }
+.import-direct .favori p { margin: 8px 0; }
+.import-direct [data-favori] { cursor: grab; }

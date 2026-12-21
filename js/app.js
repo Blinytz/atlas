@@ -1,11 +1,11 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=67';
-import { convertirExport, choisirTickets, filtrer, empreinte } from './jira.js?v=67';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=67';
-import { rendreMarkdown } from './markdown.js?v=67';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=67';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=67';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=68';
+import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=68';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=68';
+import { rendreMarkdown } from './markdown.js?v=68';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=68';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=68';
 
-const VERSION = '67';
+const VERSION = '68';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -294,6 +294,14 @@ async function charger() {
     toutLire('atlas_recettes', '*', 'cree_le,id').catch(() => []),
     toutLire('atlas_cas_test', '*', 'recette_id,numero').catch(() => []),
   ]);
+  const [sujetCas, dependances, livrables] = await Promise.all([
+    toutLire('atlas_sujet_cas', '*', 'sujet_id,id').catch(() => []),
+    toutLire('atlas_dependances', '*', 'sujet_a,id').catch(() => []),
+    toutLire('atlas_livrables', '*', 'sujet_id,id').catch(() => []),
+  ]);
+  etat.sujetCas = sujetCas;
+  etat.dependances = dependances;
+  etat.livrables = livrables;
   etat.dernierMot = new Map(derniersMots.map((x) => [x.ticket_cle, x.dernier]));
   etat.decisions = decisions;
   etat.questions = questions;
@@ -841,15 +849,53 @@ function carteDecision(x, { avecSujet = true } = {}) {
   </article>`;
 }
 function ligneQuestion(q) {
-  return `<div class="question"><p>${n(q.texte)}</p><div class="meta">${q.destinataire ? `<span>À ${n(q.destinataire)}</span>` : ''}${q.posee_le ? `<span>posée le ${n(jourCourt(q.posee_le))}</span>` : ''}${q.bloque ? `<span>bloque ${n(q.bloque)}</span>` : ''}${q.ticket_cle ? lienJira(q.ticket_cle, n(q.ticket_cle)) : ''}</div>
+  return `<div class="question ${q.nature === 'contradiction' ? 'contradiction' : ''}"><p>${q.nature === 'contradiction' ? '<span class="tampon a-trancher">À trancher</span> ' : ''}${n(q.texte)}</p><div class="meta">${q.destinataire ? `<span>À ${n(q.destinataire)}</span>` : ''}${q.posee_le ? `<span>posée le ${n(jourCourt(q.posee_le))}</span>` : ''}${q.bloque ? `<span>bloque ${n(q.bloque)}</span>` : ''}${q.ticket_cle ? lienJira(q.ticket_cle, n(q.ticket_cle)) : ''}</div>
     <div class="boutons"><button class="bouton second petit" data-action="question-repondue" data-question="${q.id}">Répondue</button><button class="bouton second petit" data-action="question-abandonner" data-question="${q.id}">Abandonner</button></div></div>`;
+}
+const LIVRABLES = [
+  ['diagnostic', 'Diagnostic de l\'existant'], ['exigences', 'Exigences fonctionnelles'], ['avis', 'Avis de faisabilité'],
+  ['specification', 'Spécification fonctionnelle'], ['cas_test', 'Cas de test'], ['recette', 'Recette métier'], ['mise_en_production', 'Mise en production'],
+];
+const ETATS_LIVRABLE = { vide: 'À faire', ebauche: 'Ébauche', a_completer: 'À compléter', pret: 'Prêt', valide: 'Validé', sans_objet: 'Sans objet' };
+const NATURES_DEP = { bloque: 'Bloque', impacte: 'Impacte', recouvre: 'Recouvre', partage: 'Partage' };
+function casDe(d) {
+  return (etat.sujetCas || []).filter((x) => x.sujet_id === d.id).map((x) => ({ ...x, cas: (etat.cas || []).find((c) => c.id === x.cas_id) })).filter((x) => x.cas)
+    .sort((a, b) => (a.role === 'principal' ? 0 : 1) - (b.role === 'principal' ? 0 : 1) || libelleCas(a.cas).localeCompare(libelleCas(b.cas), 'fr'));
+}
+function dependancesDe(d) {
+  return (etat.dependances || []).filter((x) => x.active && (x.sujet_a === d.id || x.sujet_b === d.id))
+    .map((x) => ({ ...x, autre: etat.demandes.find((o) => o.id === (x.sujet_a === d.id ? x.sujet_b : x.sujet_a)) })).filter((x) => x.autre);
+}
+function livrablesDe(d) {
+  const par = new Map((etat.livrables || []).filter((x) => x.sujet_id === d.id).map((x) => [x.type, x]));
+  return LIVRABLES.map(([type, libelle]) => ({ type, libelle, l: par.get(type) || null }));
+}
+function blocCasDependances(d) {
+  const cas = casDe(d);
+  const deps = dependancesDe(d);
+  const ligneCas = (x) => `<div class="ligne-cas ${x.role}"><span class="tampon ${x.role === 'principal' ? 'principal' : ''}">${x.role === 'principal' ? 'Principal' : 'Secondaire'}</span><a href="#cas/${x.cas.id}"><b>${n(libelleCas(x.cas))}</b></a><small class="doux">${n(x.cas.macro_process || '')}${x.cas.process ? `, ${n(x.cas.process)}` : ''}</small><span class="confiance ${x.confiance}" title="${n(x.motif || '')}">Confiance ${n(x.confiance)}</span>${x.cas.statut === 'retire' ? '<span class="tampon">Retiré du registre</span>' : ''}</div>`;
+  const ligneDep = (x) => `<div class="ligne-dep" data-aller="demande/${n(x.autre.cle)}" tabindex="0">${puceNumevo(x.autre)}<span class="quoi"><b>${n(x.autre.titre)}</b><small><span class="nature">${n(NATURES_DEP[x.nature] || x.nature)}</span> ${n(x.raison)}</small></span></div>`;
+  return `<div class="section"><h3>Cas d'usage <small>${cas.length || ''}</small></h3><div class="carte">${cas.map(ligneCas).join('') || '<p class="doux" style="margin:0">Pas encore rattachée à un cas d\'usage.</p>'}</div></div>
+    ${deps.length ? `<div class="section"><h3>Dépendances <small>${deps.length}</small></h3><div class="carte">${deps.map(ligneDep).join('')}</div></div>` : ''}`;
+}
+function blocDossier(d) {
+  const ls = livrablesDe(d);
+  const faits = ls.filter((x) => x.l && ['pret', 'valide', 'sans_objet'].includes(x.l.etat)).length;
+  return `<div class="section"><h3>Dossier <small>${faits} sur ${ls.length}</small></h3><div class="carte dossier">${ls.map(({ type, libelle, l }) => {
+    const e = (l && l.etat) || 'vide';
+    return `<details class="livrable ${e}"><summary><span class="etat-livrable ${e}">${n(ETATS_LIVRABLE[e])}</span><b>${n(libelle)}</b>${l && l.version > 1 ? `<small class="doux">v${l.version}</small>` : ''}${l && l.maj_le ? `<small class="doux">${n(jourCourt(String(l.maj_le).slice(0, 10)))}</small>` : ''}</summary>
+      ${l && l.manques ? `<div class="manques"><span class="etiq">Manque</span>${rendreMarkdown(l.manques)}</div>` : ''}
+      ${l && l.contenu ? `<div class="contenu-fiche">${rendreMarkdown(l.contenu)}</div><div class="boutons"><button class="bouton second petit" data-action="livrable-copier" data-livrable="${l.id}">Copier</button></div>` : '<p class="doux">Rien de rédigé pour l\'instant.</p>'}
+      ${l && l.sources ? `<p class="doux sources-livrable">Sources : ${n(l.sources)}</p>` : ''}
+    </details>`;
+  }).join('')}</div></div>`;
 }
 function blocDecisionsQuestions(d) {
   const decs = decisionsDe(d);
   const qs = questionsDe(d);
   return `<div class="section"><h3>Questions ouvertes <small>${qs.length || ''}</small></h3><div class="carte">
       ${qs.map(ligneQuestion).join('') || '<p class="doux" style="margin:0 0 8px">Aucune question en suspens.</p>'}
-      <form class="ajout-question" data-form="question" data-sujet="${d.id}"><input type="text" name="texte" placeholder="Nouvelle question" aria-label="Nouvelle question" autocomplete="off" required><input type="text" name="destinataire" placeholder="À qui" aria-label="Posée à" autocomplete="off"><button class="bouton second" type="submit">Ajouter</button></form></div></div>
+      <form class="ajout-question" data-form="question" data-sujet="${d.id}"><input type="text" name="texte" placeholder="Nouvelle question" aria-label="Nouvelle question" autocomplete="off" required><input type="text" name="destinataire" placeholder="À qui" aria-label="Posée à" autocomplete="off"><select name="nature" aria-label="Nature"><option value="question">Question</option><option value="contradiction">Contradiction à trancher</option></select><button class="bouton second" type="submit">Ajouter</button></form></div></div>
     <div class="section"><h3>Décisions <small>${decs.length || ''}</small></h3>
       ${decs.length ? `<div class="pile-decisions">${decs.map((x) => carteDecision(x, { avecSujet: false })).join('')}</div>` : ''}
       <form class="ajout-question" data-form="decision" data-sujet="${d.id}"><input type="text" name="texte" placeholder="Nouvelle décision" aria-label="Nouvelle décision" autocomplete="off" required><input type="date" name="date" aria-label="Date de la décision" value="${aujourdhui()}"><button class="bouton second" type="submit">Ajouter</button></form></div>`;
@@ -1395,6 +1441,7 @@ function panneauCas(id) {
       ${champ(f, 'pratique', 'Comment c\'est fait', d)}${champ(f, 'outils', 'Outils et écrans', d)}${champ(f, 'ecarts', 'Écarts avec les autres filiales', d)}${champ(f, 'irritants', 'Irritants', d)}
       <label>Fiabilité<select data-cas="${c.id}" data-filiale="${n(f)}" data-champ="fiabilite"><option value="a_confirmer" ${!d || d.fiabilite !== 'constate' ? 'selected' : ''}>À confirmer</option><option value="constate" ${d && d.fiabilite === 'constate' ? 'selected' : ''}>Constaté</option></select></label>
       <label>Source<input type="text" data-cas="${c.id}" data-filiale="${n(f)}" data-champ="source" value="${n((d && d.source) || '')}" placeholder="Immersion, atelier, ticket" autocomplete="off"></label></div>`; }).join('')}</div>
+    ${((rat) => (rat.length ? `<div class="section"><h3>Demandes rattachées <small>${rat.length}</small></h3><div class="carte">${rat.map((x) => `<div class="ligne-dep" data-aller="demande/${n(x.d.cle)}" tabindex="0">${puceNumevo(x.d)}<span class="quoi"><b>${n(x.d.titre)}</b><small>${x.role === 'principal' ? 'Cas principal' : 'Cas secondaire'}, confiance ${n(x.confiance)}${x.motif ? `. ${n(x.motif)}` : ''}</small></span></div>`).join('')}</div></div>` : ''))((etat.sujetCas || []).filter((x) => x.cas_id === c.id).map((x) => ({ ...x, d: etat.demandes.find((o) => o.id === x.sujet_id) })).filter((x) => x.d))}
     <div class="section"><h3>Observations rattachées <small>${obs.length}</small></h3>${obs.map(ligneObservation).join('') || '<p class="doux">Aucune observation.</p>'}</div>
     ${(c.historique || []).length ? `<div class="section"><h3>Historique dans le registre</h3>${c.historique.map((h) => `<div class="version">${n(jourCourt(String(h.date).slice(0, 10)))} ${n(h.version || '')} : ${h.retire ? 'retiré' : n(Object.entries(h.avant || {}).map(([k, v]) => `${k} était « ${v || 'vide'} »`).join(', ') || 'réactivé')}</div>`).join('')}</div>` : ''}`);
 }
@@ -1450,20 +1497,57 @@ function vueAteliers() {
     <section class="carte bloc"><h2>Préparer un atelier</h2><form class="ajout-question" data-form="atelier"><input type="text" name="titre" placeholder="Objet, par exemple Point Lumergy" aria-label="Objet" required autocomplete="off"><input type="date" name="date" aria-label="Date" value="${aujourdhui()}"><input type="text" name="participants" placeholder="Participants, séparés par des virgules" aria-label="Participants" autocomplete="off"><input type="text" name="sujets" placeholder="NUMEVO, par exemple 736, 711" aria-label="NUMEVO concernés" autocomplete="off"><button class="bouton" type="submit">Préparer</button></form></section>
     ${groupes.map(([st, lib]) => { const l = tous.filter((a) => a.statut === st); return l.length ? `<section class="carte bloc"><h2>${lib}</h2>${l.map(ligne).join('')}</section>` : ''; }).join('')}`;
 }
-/** Ordre du jour assemblé à partir des demandes : contexte, questions ouvertes (celles posées aux participants en tête), décisions récentes et prochaines étapes. */
-function ordreDuJour(a) {
+/** Ce qu'Atlas sait d'un atelier : demandes choisies, demandes déduites des participants, et date du dernier atelier avec eux. */
+function contexteAtelier(a) {
   const parts = (a.participants || []).map((p) => p.toLowerCase());
+  const concerne = (texte) => personnes(texte || '').some((p) => parts.includes(p.toLowerCase()));
+  const choisies = demandesDe(a.sujets);
+  const deduites = etat.demandes.filter((d) => !(a.sujets || []).includes(d.id) && !d.finie && !estGelee(d) && (
+    questionsDe(d).some((q) => concerne(q.destinataire)) || ((at) => at && concerne(at.qui))(attenteDemande(d))));
+  const precedent = (etat.ateliers || []).filter((x) => x.id !== a.id && x.date_atelier && (!a.date_atelier || x.date_atelier < a.date_atelier) && (x.participants || []).some((p) => parts.includes(p.toLowerCase())))
+    .sort((x, y) => String(y.date_atelier).localeCompare(String(x.date_atelier)))[0] || null;
+  return { parts, concerne, choisies, deduites, depuis: precedent ? precedent.date_atelier : null };
+}
+/** Ce qui a bougé sur une demande depuis une date : commentaires Jira récents (hors les miens) et décisions. */
+function bougeDepuis(d, depuis) {
+  const cles = new Set([d.numevo, ...d.amoa, ...d.techniques].filter(Boolean).map((t) => t.cle));
+  const borne = depuis || new Date(Date.now() - 14 * 86400000).toISOString().slice(0, 10);
+  const coms = (etat.recents || []).filter((x) => cles.has(x.ticket_cle) && String(x.date_note).slice(0, 10) >= borne && x.auteur !== moi());
+  const decs = decisionsDe(d).filter((x) => String(x.date_decision || '') >= borne);
+  return { borne, coms, decs };
+}
+/** Ordre du jour assemblé à partir des demandes : ce qui a bougé, ce qu'on attend des participants, questions et contradictions, décisions, dossier. */
+function ordreDuJour(a) {
+  const cx = contexteAtelier(a);
   const lignes = [`# ${a.titre}`, '', a.date_atelier ? `Le ${jourCourt(a.date_atelier)}${(a.participants || []).length ? `, avec ${a.participants.join(', ')}` : ''}.` : '', a.objectif ? `\nObjectif. ${a.objectif}` : ''];
-  for (const d of demandesDe(a.sujets)) {
+  const bloc = (d) => {
     lignes.push('', `## ${d.cle} (${d.titre})`);
     if (d.sujet.contexte_court) lignes.push(d.sujet.contexte_court);
-    const qs = questionsDe(d).sort((x, y) => Number(!personnes(x.destinataire || '').some((p) => parts.includes(p.toLowerCase()))) - Number(!personnes(y.destinataire || '').some((p) => parts.includes(p.toLowerCase()))));
-    if (qs.length) { lignes.push('', '### Questions à trancher'); for (const q of qs) lignes.push(`- ${q.texte}${q.destinataire ? ` (${q.destinataire})` : ''}`); }
+    const b = bougeDepuis(d, cx.depuis);
+    if (b.coms.length || b.decs.length) {
+      lignes.push('', `### Ce qui a bougé depuis le ${jourCourt(b.borne)}`);
+      for (const c of b.coms.slice(0, 5)) lignes.push(`- ${nomDe(c.auteur)} le ${jourCourt(String(c.date_note).slice(0, 10))} : ${texteBrut(c.texte, 160)}`);
+      for (const x of b.decs) lignes.push(`- Décidé : ${x.texte}`);
+    }
+    const at = attenteDemande(d);
+    const porteur = [d.numevo, ...d.amoa].find((t) => t && t.main_chez);
+    if (at && cx.concerne(at.qui)) lignes.push('', `### Attendu de ${at.qui}`, `- ${(porteur && (porteur.attendu || porteur.action_objet)) || 'Un retour'} (depuis ${at.jours} j ouvrés)`);
+    const qs = questionsDe(d).sort((x, y) => Number(!cx.concerne(x.destinataire)) - Number(!cx.concerne(y.destinataire)));
+    const contra = qs.filter((q) => q.nature === 'contradiction');
+    const quest = qs.filter((q) => q.nature !== 'contradiction');
+    if (contra.length) { lignes.push('', '### Contradictions à trancher'); for (const q of contra) lignes.push(`- ${q.texte}${q.destinataire ? ` (${q.destinataire})` : ''}`); }
+    if (quest.length) { lignes.push('', '### Questions'); for (const q of quest) lignes.push(`- ${q.texte}${q.destinataire ? ` (${q.destinataire})` : ''}`); }
     const decs = decisionsDe(d).filter((x) => x.statut === 'active').slice(0, 4);
     if (decs.length) { lignes.push('', '### Déjà décidé'); for (const x of decs) lignes.push(`- ${x.texte}${x.date_decision ? ` (${jourCourt(x.date_decision)})` : ''}`); }
+    const deps = dependancesDe(d);
+    if (deps.length) { lignes.push('', '### Demandes liées'); for (const x of deps) lignes.push(`- ${x.autre.cle} (${NATURES_DEP[x.nature] || x.nature}) : ${x.raison}`); }
+    const manques = livrablesDe(d).filter((x) => x.l && x.l.manques && !['valide', 'sans_objet'].includes(x.l.etat));
+    if (manques.length) { lignes.push('', '### Manque au dossier'); for (const x of manques) lignes.push(`- ${x.libelle} : ${texteBrut(x.l.manques, 200)}`); }
     const venir = String(d.sujet.a_venir || '').split('\n').map((x) => x.trim()).filter(Boolean);
     if (venir.length) { lignes.push('', '### Prochaines étapes connues'); for (const v of venir) lignes.push(`- ${v}`); }
-  }
+  };
+  cx.choisies.forEach(bloc);
+  if (cx.deduites.length) { lignes.push('', '# Autres demandes où les participants sont attendus'); cx.deduites.forEach(bloc); }
   return lignes.filter((x, i, t) => !(x === '' && t[i - 1] === '')).join('\n').trim();
 }
 function vueAtelier() {
@@ -1472,7 +1556,8 @@ function vueAtelier() {
   if (!a) return `${entete('Atelier introuvable')}<p><a href="#ateliers">Retour aux ateliers</a></p>`;
   const demandes = demandesDe(a.sujets);
   const parts = (a.participants || []).map((p) => p.toLowerCase());
-  const autres = etat.demandes.filter((d) => !a.sujets.includes(d.id) && questionsDe(d).some((q) => personnes(q.destinataire || '').some((p) => parts.includes(p.toLowerCase()))));
+  const cx = contexteAtelier(a);
+  const autres = cx.deduites;
   return `<header class="haut fiche-tete"><div><a class="retour" href="#ateliers">Ateliers</a><h1>${n(a.titre)}</h1><p>${a.date_atelier ? n(jourCourt(a.date_atelier)) : 'Sans date'}${(a.participants || []).length ? `, avec ${n(a.participants.join(', '))}` : ''}</p></div>
       <div class="actions-fiche"><span class="etat-fiche ${a.statut === 'depouille' ? 'validee' : a.statut === 'tenu' ? 'a_verifier' : ''}">${n(STATUTS_ATELIER[a.statut])}</span></div></header>
     <div class="fiche-corps">
@@ -1486,7 +1571,7 @@ function vueAtelier() {
       </div>
       <aside class="cote">
         ${demandes.map((d) => `<section class="carte bloc"><h2>${puceNumevo(d, true)}</h2><p><b>${n(d.titre)}</b></p>${d.sujet.contexte_court ? `<p class="doux">${n(d.sujet.contexte_court)}</p>` : ''}${questionsDe(d).map((q) => `<div class="question"><p>${n(q.texte)}</p><div class="meta">${q.destinataire ? `<span>À ${n(q.destinataire)}</span>` : ''}</div></div>`).join('')}</section>`).join('')}
-        ${autres.length ? `<section class="carte bloc"><h2>Autres questions aux participants</h2>${autres.map((d) => `<div class="question">${puceNumevo(d, true)} ${questionsDe(d).filter((q) => personnes(q.destinataire || '').some((p) => parts.includes(p.toLowerCase()))).map((q) => `<p>${n(q.texte)} <small class="doux">(${n(q.destinataire)})</small></p>`).join('')}</div>`).join('')}</section>` : ''}
+        ${autres.length ? `<section class="carte bloc"><h2>Autres demandes où les participants sont attendus</h2>${autres.map((d) => { const at = attenteDemande(d); const porteur = [d.numevo, ...d.amoa].find((t) => t && t.main_chez); return `<div class="question">${puceNumevo(d, true)} <b>${n(d.titre)}</b>${at && cx.concerne(at.qui) ? `<p><span class="etiq">Attendu de ${n(at.qui)}</span>${n((porteur && (porteur.attendu || porteur.action_objet)) || 'Un retour')}</p>` : ''}${questionsDe(d).filter((q) => cx.concerne(q.destinataire)).map((q) => `<p>${q.nature === 'contradiction' ? '<span class="tampon a-trancher">À trancher</span> ' : ''}${n(q.texte)} <small class="doux">(${n(q.destinataire)})</small></p>`).join('')}</div>`; }).join('')}</section>` : ''}
       </aside>
     </div>`;
 }
@@ -1690,14 +1775,26 @@ function interlocuteurs() {
       prevus.get(nom).push({ d, tache: t });
     }
   }
-  const noms = new Set([...parNom.keys(), ...prevus.keys()]);
+  // À lui demander : les questions ouvertes adressées à la personne, même quand elle n'a la main sur rien
+  const aDemander = new Map();
+  for (const q of etat.questions || []) {
+    if (q.statut !== 'ouverte' || !q.destinataire) continue;
+    const d = etat.demandes.find((x) => x.id === q.sujet_id);
+    if (d && (d.finie || estGelee(d))) continue;
+    for (const nom of personnes(q.destinataire)) {
+      if (!aDemander.has(nom)) aDemander.set(nom, []);
+      aDemander.get(nom).push({ q, d });
+    }
+  }
+  const noms = new Set([...parNom.keys(), ...prevus.keys(), ...aDemander.keys()]);
   const direct = (x) => x.direct;
   return [...noms].map((nom) => {
     const sujets = (parNom.get(nom) || []).sort((a, b) => b.attente.jours - a.attente.jours);
     const aVenir = (prevus.get(nom) || []).sort((a, b) => String(a.tache.echeance || '9').localeCompare(String(b.tache.echeance || '9')));
     const cumul = sujets.reduce((t, x) => t + (direct(x) ? attenteCumulee(x.d) : 0), 0);
-    return { nom, sujets, prevus: aVenir, cumul, due: sujets.some((x) => x.attente.due) };
-  }).sort((a, b) => b.due - a.due || b.sujets.length - a.sujets.length || b.prevus.length - a.prevus.length || a.nom.localeCompare(b.nom, 'fr'));
+    const questions = (aDemander.get(nom) || []).sort((a, b) => (b.q.nature === 'contradiction') - (a.q.nature === 'contradiction') || String(a.q.posee_le || '').localeCompare(String(b.q.posee_le || '')));
+    return { nom, sujets, prevus: aVenir, questions, cumul, due: sujets.some((x) => x.attente.due) };
+  }).sort((a, b) => b.due - a.due || b.sujets.length - a.sujets.length || b.questions.length - a.questions.length || b.prevus.length - a.prevus.length || a.nom.localeCompare(b.nom, 'fr'));
 }
 /** Ajoute le titre du ticket entre parenthèses après la première mention de sa clé. */
 function avecTitre(texte, cle) {
@@ -1729,11 +1826,14 @@ function vueInterlocuteurs() {
   const liste = interlocuteurs();
   const seuil = seuilRelance();
   const reglage = `<label class="reglage">Relancer après <input type="number" min="1" max="60" value="${seuil}" data-reglage="relance_jours" aria-label="Délai de relance en jours ouvrés"> jours ouvrés</label>`;
-  const cartes = liste.map(({ nom, sujets, prevus, due }) => `<article class="carte interlocuteur ${due ? 'due' : ''}">
-      <div class="tete">${avatar(nom)}<h3>${n(nom)}</h3><span>${sujets.length ? `${sujets.length} en attente` : ''}${sujets.length && prevus.length ? ', ' : ''}${prevus.length ? `${prevus.length} prévu${prevus.length > 1 ? 's' : ''}` : ''}</span>${due ? '<span class="tampon relance">À relancer</span>' : ''}<a class="bouton second petit pousse" href="#personne/${encodeURIComponent(nom)}">Fiche</a></div>
+  const cartes = liste.map(({ nom, sujets, prevus, questions, due }) => `<article class="carte interlocuteur ${due ? 'due' : ''}">
+      <div class="tete">${avatar(nom)}<h3>${n(nom)}</h3><span>${[sujets.length ? `${sujets.length} en attente` : '', questions.length ? `${questions.length} à lui demander` : '', prevus.length ? `${prevus.length} prévu${prevus.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ')}</span>${due ? '<span class="tampon relance">À relancer</span>' : ''}<a class="bouton second petit pousse" href="#personne/${encodeURIComponent(nom)}">Fiche</a></div>
       ${sujets.length ? `<div class="sujets">${sujets.map(({ d, attente, porteur, direct }) => `<div class="attente ${attente.due ? 'due' : ''}" data-aller="demande/${n(d.cle)}" tabindex="0">
         ${puceNumevo(d)}<span class="quoi"><b>${n(d.titre)}</b><small>${n((porteur && (porteur.attendu || porteur.action_objet)) || '')}${direct ? '' : ` (côté ${n(attente.qui)})`}</small></span>
         <time class="${attente.due ? 'retard' : ''}">${attente.jours} j ouvrés</time>${lienJira(d.cle)}</div>`).join('')}</div>` : ''}
+      ${questions.length ? `<h4 class="titre-prevus">À lui demander</h4><div class="sujets prevus">${questions.map(({ q, d }) => `<div class="attente prevue ${q.nature === 'contradiction' ? 'contradiction' : ''}" ${d ? `data-aller="demande/${n(d.cle)}" tabindex="0"` : ''}>
+        ${d ? puceNumevo(d) : ''}<span class="quoi"><b>${n(q.texte)}</b><small>${q.nature === 'contradiction' ? 'Contradiction à trancher' : ''}${d ? `${q.nature === 'contradiction' ? ', ' : ''}${n(d.titre)}` : ''}</small></span>
+        <time>${q.posee_le ? n(jourCourt(q.posee_le)) : ''}</time>${d ? lienJira(d.cle) : ''}</div>`).join('')}</div>` : ''}
       ${prevus.length ? `<h4 class="titre-prevus">Prévu</h4><div class="sujets prevus">${prevus.map(({ d, tache }) => `<div class="attente prevue" data-aller="demande/${n(d.cle)}" tabindex="0">
         ${puceNumevo(d)}<span class="quoi"><b>${n(tache.titre)}</b><small>${n(d.titre)}</small></span>
         <time>${tache.echeance ? n(jourCourt(tache.echeance)) : ''}</time>${lienJira(d.cle)}</div>`).join('')}</div>` : ''}
@@ -1766,6 +1866,7 @@ function panneauPersonne(nom) {
   ouvrirPanneau(`
     <div class="panneau-tete"><div class="gros">${avatar(nom)}<h2>${n(nom)}</h2></div><button class="bouton second" data-action="fermer">Fermer</button></div>
     ${x.sujets.length ? `<div class="section"><h3>En attente <small>${x.sujets.length}</small></h3><div class="pile">${x.sujets.map(bloc).join('')}</div></div>` : ''}
+    ${x.questions.length ? `<div class="section"><h3>À lui demander <small>${x.questions.length}</small></h3><div class="pile">${x.questions.map(({ q, d }) => `<article class="carte sujet-fiche"><div class="tete-sujet">${d ? puceNumevo(d, true) : ''}<b>${d ? n(d.titre) : ''}</b><time>${q.posee_le ? n(jourCourt(q.posee_le)) : ''}</time></div>${ligneQuestion(q)}${d && d.sujet.contexte_court ? `<p class="doux">${n(d.sujet.contexte_court)}</p>` : ''}</article>`).join('')}</div></div>` : ''}
     ${x.prevus.length ? `<div class="section"><h3>Prévu <small>${x.prevus.length}</small></h3><div class="pile">${x.prevus.map(({ d, tache }) => `<article class="carte sujet-fiche"><div class="tete-sujet">${puceNumevo(d, true)}<b>${n(d.titre)}</b><time>${tache.echeance ? n(jourCourt(tache.echeance)) : ''}</time></div><p>${n(tache.titre)}</p>${d.sujet.contexte_court ? `<p class="doux">${n(d.sujet.contexte_court)}</p>` : ''}</article>`).join('')}</div></div>` : ''}`);
 }
 
@@ -2230,6 +2331,8 @@ async function panneauDemande(cle) {
 
     <div class="section"><h3>Tâches</h3><div class="carte">
       <ul class="taches">${taches.map((t) => ligneTache(t)).join('')}</ul>${formulaireTache(`data-sujet="${d.id}"`)}</div></div>
+    ${blocCasDependances(d)}
+    ${blocDossier(d)}
     ${blocDecisionsQuestions(d)}
     ${((rs, ats) => (rs.length || ats.length ? `<div class="section"><h3>Recettes et ateliers</h3><div class="carte">${rs.map((r) => `<a class="ligne-recette" href="#recette/${r.id}"><b>${n(r.titre)}</b><span class="bilan">${barreRecette(r)}</span></a>`).join('')}${ats.map((a) => `<a class="ligne-fiche" href="#atelier/${a.id}"><b>${n(a.titre)}</b><small>${a.date_atelier ? n(jourCourt(a.date_atelier)) : ''}, ${n(STATUTS_ATELIER[a.statut])}</small></a>`).join('')}</div></div>` : ''))((etat.recettes || []).filter((r) => r.sujet_id === d.id), (etat.ateliers || []).filter((a) => (a.sujets || []).includes(d.id)))}
     ${blocConnaissanceLiee(d)}
@@ -2251,7 +2354,7 @@ async function panneauTicket(cle) {
     const [tickets, notes, pieces, sortants, entrants] = await Promise.all([
       verifier(base.from('atlas_tickets').select('*').eq('cle', cle), 'Lecture du ticket'),
       verifier(base.from('atlas_notes').select('id,ticket_cle,date_note,auteur,provenance,texte').eq('ticket_cle', cle).order('date_note', { ascending: false }), 'Lecture des notes'),
-      verifier(base.from('atlas_pieces_jointes').select('date_pj,auteur,nom,url').eq('ticket_cle', cle).order('date_pj', { ascending: false }), 'Lecture des pièces jointes'),
+      verifier(base.from('atlas_pieces_jointes').select('date_pj,auteur,nom,url,chemin').eq('ticket_cle', cle).order('date_pj', { ascending: false }), 'Lecture des pièces jointes'),
       verifier(base.from('atlas_liens').select('cible,type').eq('source', cle), 'Lecture des liens'),
       verifier(base.from('atlas_liens').select('source,type').eq('cible', cle), 'Lecture des liens'),
     ]);
@@ -2269,6 +2372,7 @@ async function panneauTicket(cle) {
     const champs = Object.entries(t.champs || {}).map(([nom, valeur]) => `<dt>${n(nom)}</dt><dd class="texte-jira">${rendreTexteJira(liste(valeur))}</dd>`).join('');
     const listePieces = pieces.map((p) => {
       const sur = /^https?:\/\//i.test(p.url || '');
+      if (p.chemin) return `<div class="ligne-ticket"><a class="resume" href="#" data-action="piece-ouvrir" data-chemin="${n(p.chemin)}">${n(p.nom)}</a><span class="doux" style="font-size:12.5px">${dateCourte(p.date_pj)}${p.auteur ? `, ${n(p.auteur)}` : ''}</span>${sur ? `<a class="jira" href="${n(p.url)}" target="_blank" rel="noopener noreferrer">Jira</a>` : ''}</div>`;
       return `<div class="ligne-ticket">${sur ? `<a class="resume" href="${n(p.url)}" target="_blank" rel="noopener noreferrer">${n(p.nom)}</a>` : `<span class="resume">${n(p.nom)}</span>`}<span class="doux" style="font-size:12.5px">${dateCourte(p.date_pj)}${p.auteur ? `, ${n(p.auteur)}` : ''}</span></div>`;
     }).join('');
     const retard = t.echeance && t.echeance < aujourdhui() && ticketOuvert(t, etat.etats);
@@ -2306,16 +2410,24 @@ function vueImport() {
   const cles = Object.keys(etat.reglages).filter((cle) => cle.startsWith('jql_') && etat.reglages[cle]).sort((a, b) => (a in libelles ? 0 : 1) - (b in libelles ? 0 : 1) || a.localeCompare(b));
   const requetes = cles.map((cle) => `
     <div class="requete"><strong>${n(libelles[cle] || cle.slice(4).replace(/_/g, ' '))}</strong><code>${n(requete(cle))}</code>
-      <div class="boutons">${adresseRecherche(requete(cle)) ? `<a class="bouton petit" href="${n(adresseRecherche(requete(cle)))}" target="_blank" rel="noopener noreferrer">Ouvrir dans Jira</a>` : ''}${adresseExport(requete(cle)) ? `<button type="button" class="bouton second petit" data-action="copier-export" data-cle="${cle}">Copier l'adresse du CSV</button>` : ''}<button type="button" class="bouton second petit" data-action="copier-reglage" data-cle="${cle}">Copier</button></div></div>`).join('');
+      <div class="boutons">${adresseRecherche(requete(cle)) ? `<button type="button" class="bouton petit" data-action="jira-ouvrir" data-cle="${cle}">Importer depuis Jira</button>` : ''}${adresseRecherche(requete(cle)) ? `<a class="bouton second petit" href="${n(adresseRecherche(requete(cle)))}" target="_blank" rel="noopener noreferrer">Ouvrir dans Jira</a>` : ''}${adresseExport(requete(cle)) ? `<button type="button" class="bouton second petit" data-action="copier-export" data-cle="${cle}">Copier l'adresse du CSV</button>` : ''}<button type="button" class="bouton second petit" data-action="copier-reglage" data-cle="${cle}">Copier</button></div></div>`).join('');
   return `${entete('Importer Jira')}
     <div id="recap-import">${recapImport()}</div>
     <div class="pile">
+      <div class="carte import-direct"><h2>Importer depuis Jira</h2>
+        <p class="doux">Ouvre Jira sur l'import courant. Dans l'onglet Jira, clique ensuite sur le favori « Atlas » : les tickets, commentaires et pièces jointes arrivent ici sans fichier.</p>
+        <div class="boutons"><button type="button" class="bouton" data-action="jira-ouvrir" data-cle="jql_hebdo">Ouvrir Jira pour l'import</button></div>
+        <pre id="journal-import" class="journal" hidden></pre>
+        <details class="favori"><summary>Installer le favori « Atlas » (une seule fois)</summary>
+          <p>Affiche la barre de favoris d'Edge (Ctrl+Maj+B), puis fais glisser ce bouton dedans :</p>
+          <p><a class="bouton second" href="${n(codeFavori())}" data-favori>Atlas</a></p>
+          <p class="doux">Si le glisser ne marche pas : ajoute un favori quelconque, modifie-le, nomme-le « Atlas » et colle ce code à la place de l'adresse.</p>
+          <button type="button" class="bouton second petit" data-action="favori-copier">Copier le code du favori</button></details></div>
       <div class="carte"><h2>Déposer un export</h2>
         <p class="doux">Export Jira au format CSV (tous les champs).</p>
         <input type="file" id="fichiers" accept=".csv,text/csv,.json,application/json" multiple>
         <label class="case"><input type="checkbox" id="import-tout"> Garder tous les tickets du fichier, sans filtrer</label>
-        <button type="button" class="bouton" data-action="importer">Importer</button>
-        <pre id="journal-import" class="journal" hidden></pre></div>
+        <button type="button" class="bouton" data-action="importer">Importer</button></div>
       <div class="carte"><h2>Requêtes Jira</h2>${requetes}</div>
       <div class="carte"><h2>Sauvegarde</h2>
         <p class="doux">${etat.sauvegardeLe ? `Dernière le ${dateCourte(etat.sauvegardeLe)}` : 'Aucune pour le moment'}</p>
@@ -2384,12 +2496,55 @@ async function importerComplement(donnees) {
   for (let i = 0; i < nouvelles.length; i += 50) await verifier(base.from('atlas_notes').insert(nouvelles.slice(i, i + 50)), 'Ajout des notes');
   return nouvelles.length;
 }
+/** Enregistre des tickets convertis (export CSV ou API Jira). Retourne le lot retenu et le nombre de commentaires ajoutés. */
+async function enregistrerTickets(donnees, nom, toutGarder, journal) {
+  const connues = new Set((await toutLire('atlas_tickets', 'cle', 'cle')).map((t) => t.cle));
+  const retenues = toutGarder
+    ? new Set(donnees.tickets.map((t) => t.cle))
+    : choisirTickets(donnees, connues, await toutLire('atlas_liens', 'source,cible,type', 'source,cible,type'));
+  const lot = filtrer(donnees, retenues);
+  const ecartes = donnees.tickets.length - lot.tickets.length;
+  journal(`  ${donnees.tickets.length} tickets lus, ${lot.tickets.length} retenus${ecartes ? `, ${ecartes} écartés (sans rapport avec tes tickets)` : ''}.`);
+  if (!lot.tickets.length) { journal('  Rien à importer.'); return { lot, notes: 0 }; }
+  const nommes = new Set(lot.nommes);
+  const tickets = lot.tickets.map((t) => ({ ...t, origine: nommes.has(t.cle) ? 'suivi' : 'lie', importe_le: new Date().toISOString() }));
+  const crees = tickets.filter((t) => !connues.has(t.cle)).length;
+  await envoyerParLots('atlas_tickets', tickets, { onConflict: 'cle', retour: 'cle' }, 100);
+  await envoyerParLots('atlas_liens', lot.liens, { onConflict: 'source,cible,type', ignoreDuplicates: true, retour: 'source' });
+  const notes = await envoyerParLots('atlas_notes', lot.notes, { onConflict: 'ticket_cle,empreinte', ignoreDuplicates: true, retour: 'id' });
+  const pieces = await envoyerParLots('atlas_pieces_jointes', lot.piecesJointes, { onConflict: 'ticket_cle,url', ignoreDuplicates: true, retour: 'id' });
+  await verifier(base.from('atlas_imports').insert({ fichier: nom, tickets_crees: crees, tickets_maj: tickets.length - crees, notes_ajoutees: notes }), 'Enregistrement de l\'import');
+  journal(`  ${crees} tickets créés, ${tickets.length - crees} mis à jour, ${notes} commentaires ajoutés, ${pieces} pièces jointes ajoutées.`);
+  return { lot, notes };
+}
+/** Après l'enregistrement : demandes reconstruites, rechargement et récapitulatif. */
+async function finirImport(avant, notesAjoutees, journal) {
+  const demandes = await verifier(base.rpc('atlas_rattacher'), 'Rattachement des demandes');
+  journal(`Demandes reconstruites : ${demandes}.`);
+  await charger();
+  const avancees = etat.demandes.filter((d) => d.cle in avant && d.etape !== 'Abandonné' && d.rang > avant[d.cle]);
+  etat.recap = {
+    avant,
+    avancees: avancees.map((d) => d.cle),
+    livrees: avancees.filter((d) => d.etape === 'Livré').length,
+    nouvelles: etat.demandes.filter((d) => !(d.cle in avant)).map((d) => d.cle),
+    notes: notesAjoutees,
+  };
+  afficherNav('import');
+  const zoneRecap = $('#recap-import');
+  if (zoneRecap) { zoneRecap.innerHTML = recapImport(); zoneRecap.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  await chargerHistorique();
+  return etat.recap;
+}
+function journalImport() {
+  const zone = $('#journal-import');
+  if (zone) zone.textContent = '';
+  return (ligne) => { const z = $('#journal-import'); if (!z) return; z.hidden = false; z.textContent += `${ligne}\n`; };
+}
 async function importer(bouton) {
   const fichiers = [...$('#fichiers').files];
   if (!fichiers.length) { bulle('Choisis au moins un fichier.', true); return; }
-  const zone = $('#journal-import');
-  const journal = (ligne) => { zone.hidden = false; zone.textContent += `${ligne}\n`; };
-  zone.textContent = '';
+  const journal = journalImport();
   bouton.disabled = true;
   const toutGarder = $('#import-tout').checked;
   const avant = Object.fromEntries(etat.demandes.map((d) => [d.cle, d.rang]));
@@ -2403,48 +2558,109 @@ async function importer(bouton) {
         journal(`  ${ajoutees} notes ajoutées.`);
         continue;
       }
-      const donnees = convertirExport(await fichier.text(), moi());
-      const connues = new Set((await toutLire('atlas_tickets', 'cle', 'cle')).map((t) => t.cle));
-      const retenues = toutGarder
-        ? new Set(donnees.tickets.map((t) => t.cle))
-        : choisirTickets(donnees, connues, await toutLire('atlas_liens', 'source,cible,type', 'source,cible,type'));
-      const lot = filtrer(donnees, retenues);
-      const ecartes = donnees.tickets.length - lot.tickets.length;
-      journal(`  ${donnees.tickets.length} tickets dans le fichier, ${lot.tickets.length} retenus${ecartes ? `, ${ecartes} écartés (sans rapport avec tes tickets)` : ''}.`);
-      if (!lot.tickets.length) { journal('  Rien à importer.'); continue; }
-      const nommes = new Set(lot.nommes);
-      const tickets = lot.tickets.map((t) => ({ ...t, origine: nommes.has(t.cle) ? 'suivi' : 'lie', importe_le: new Date().toISOString() }));
-      const crees = tickets.filter((t) => !connues.has(t.cle)).length;
-      await envoyerParLots('atlas_tickets', tickets, { onConflict: 'cle', retour: 'cle' }, 100);
-      await envoyerParLots('atlas_liens', lot.liens, { onConflict: 'source,cible,type', ignoreDuplicates: true, retour: 'source' });
-      const notes = await envoyerParLots('atlas_notes', lot.notes, { onConflict: 'ticket_cle,empreinte', ignoreDuplicates: true, retour: 'id' });
-      notesAjoutees += notes;
-      const pieces = await envoyerParLots('atlas_pieces_jointes', lot.piecesJointes, { onConflict: 'ticket_cle,url', ignoreDuplicates: true, retour: 'id' });
-      await verifier(base.from('atlas_imports').insert({ fichier: fichier.name, tickets_crees: crees, tickets_maj: tickets.length - crees, notes_ajoutees: notes }), 'Enregistrement de l\'import');
-      journal(`  ${crees} tickets créés, ${tickets.length - crees} mis à jour, ${notes} commentaires ajoutés, ${pieces} pièces jointes ajoutées.`);
+      notesAjoutees += (await enregistrerTickets(convertirExport(await fichier.text(), moi()), fichier.name, toutGarder, journal)).notes;
     }
-    const demandes = await verifier(base.rpc('atlas_rattacher'), 'Rattachement des demandes');
-    journal(`Demandes reconstruites : ${demandes}.`);
+    await finirImport(avant, notesAjoutees, journal);
     journal('Import terminé.');
-    await charger();
-    const avancees = etat.demandes.filter((d) => d.cle in avant && d.etape !== 'Abandonné' && d.rang > avant[d.cle]);
-    etat.recap = {
-      avant,
-      avancees: avancees.map((d) => d.cle),
-      livrees: avancees.filter((d) => d.etape === 'Livré').length,
-      nouvelles: etat.demandes.filter((d) => !(d.cle in avant)).map((d) => d.cle),
-      notes: notesAjoutees,
-    };
-    afficherNav('import');
-    const zoneRecap = $('#recap-import');
-    if (zoneRecap) { zoneRecap.innerHTML = recapImport(); zoneRecap.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-    await chargerHistorique();
   } catch (e) {
     journal(`Erreur : ${e.message}`);
   } finally {
     bouton.disabled = false;
   }
 }
+
+// ---------- Import direct depuis Jira ----------
+// Atlas ouvre Jira dans un onglet ; le favori « Atlas » y charge pont-jira.js, qui lit les tickets
+// par l'API de Jira (session de l'utilisateur) et les renvoie ici par postMessage.
+
+const TAILLE_MAX_PIECE = 15 * 1024 * 1024;
+const PIECES_PAR_IMPORT = 150;
+let pontJira = null;
+
+/** Code du favori à poser dans la barre de favoris. */
+function codeFavori() {
+  const adresse = new URL('pont-jira.js', location.href).href;
+  return `javascript:(()=>{const s=document.createElement('script');s.src='${adresse}?t='+Date.now();s.onerror=()=>alert('Atlas : le script d\\'import n\\'a pas pu être chargé.');document.body.appendChild(s);})()`;
+}
+function ouvrirJiraImport(cle) {
+  const adresse = adresseRecherche(requete(cle));
+  if (!adresse) { bulle('Adresse de Jira absente des réglages (jira_adresse).', true); return; }
+  const fenetre = window.open(adresse, 'atlas-jira');
+  if (!fenetre) { bulle('Le navigateur a bloqué l\'ouverture de Jira. Autorise les fenêtres pour Atlas.', true); return; }
+  pontJira = { fenetre, origine: new URL(adresse).origin, cle, attentePieces: null };
+  const journal = journalImport();
+  journal('Jira est ouvert dans un nouvel onglet.');
+  journal('Une fois la liste des tickets affichée, clique sur le favori « Atlas » dans cet onglet.');
+}
+function versPont(message) { if (pontJira && pontJira.fenetre && !pontJira.fenetre.closed) pontJira.fenetre.postMessage(message, pontJira.origine); }
+
+async function recevoirJira(paquet) {
+  const journal = journalImport();
+  versPont({ type: 'atlas-recu' });
+  const avant = Object.fromEntries(etat.demandes.map((d) => [d.cle, d.rang]));
+  try {
+    if (paquet.moi && moi() && paquet.moi !== moi()) journal(`Attention : Jira est ouvert au nom de ${paquet.moi}, Atlas attend ${moi()}.`);
+    journal(`Reçu de Jira : ${(paquet.tickets || []).length} tickets.`);
+    const nom = `Jira direct (${pontJira ? pontJira.cle.replace(/^jql_/, '') : 'requête'})`;
+    const { lot, notes } = await enregistrerTickets(convertirApi(paquet, moi()), nom, false, journal);
+    versPont({ type: 'atlas-etape', texte: 'Atlas enregistre les pièces jointes…' });
+    const copiees = await copierPieces(lot.piecesJointes, journal);
+    const recap = await finirImport(avant, notes, journal);
+    journal('Import terminé.');
+    versPont({ type: 'atlas-fini', texte: `Import terminé : ${recap.avancees.length} demande(s) ont avancé, ${recap.nouvelles.length} nouvelle(s), ${notes} commentaire(s), ${copiees} pièce(s) jointe(s) copiée(s). Tu peux fermer cet onglet.` });
+  } catch (e) {
+    journal(`Erreur : ${e.message}`);
+    versPont({ type: 'atlas-erreur', texte: e.message });
+  }
+}
+/** Demande au pont les pièces jointes pas encore gardées dans Atlas, et les range dans le stockage. */
+async function copierPieces(pieces, journal) {
+  if (!pieces.length || !pontJira) return 0;
+  const urls = pieces.map((p) => p.url);
+  const deja = new Set();
+  for (let i = 0; i < urls.length; i += 100) {
+    const lignes = await verifier(base.from('atlas_pieces_jointes').select('url').in('url', urls.slice(i, i + 100)).not('chemin', 'is', null), 'Lecture des pièces jointes');
+    lignes.forEach((l) => deja.add(l.url));
+  }
+  const aCopier = pieces.filter((p) => !deja.has(p.url) && (p.taille == null || p.taille <= TAILLE_MAX_PIECE)).slice(0, PIECES_PAR_IMPORT);
+  const tropGrosses = pieces.filter((p) => !deja.has(p.url) && p.taille > TAILLE_MAX_PIECE).length;
+  if (tropGrosses) journal(`  ${tropGrosses} pièce(s) jointe(s) de plus de 15 Mo laissée(s) dans Jira.`);
+  if (!aCopier.length) return 0;
+  journal(`  Copie de ${aCopier.length} pièce(s) jointe(s)…`);
+  const parUrl = new Map(aCopier.map((p) => [p.url, p]));
+  let copiees = 0;
+  await new Promise((fini) => {
+    pontJira.attentePieces = {
+      fini,
+      async recevoir(m) {
+        const p = parUrl.get(m.url);
+        try {
+          if (p && m.fichier && !m.erreur) {
+            const id = (p.url.match(/attachment\/(\d+)/) || [])[1] || Date.now();
+            const propre = (p.nom || 'fichier').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.-]+/g, '_').slice(-120);
+            const chemin = `jira/${p.ticket_cle}/${id}-${propre}`;
+            const envoi = await base.storage.from('atlas-docs').upload(chemin, m.fichier, { contentType: p.type_mime || m.fichier.type || 'application/octet-stream', upsert: true });
+            if (envoi.error) throw envoi.error;
+            await verifier(base.from('atlas_pieces_jointes').update({ chemin, taille: m.fichier.size, type_mime: p.type_mime || m.fichier.type || null }).eq('ticket_cle', p.ticket_cle).eq('url', p.url), 'Pièce jointe');
+            copiees += 1;
+          } else if (p) journal(`  ${p.nom} non copiée (${m.erreur || 'vide'}).`);
+        } catch (e) { journal(`  ${p ? p.nom : m.url} non copiée (${e.message}).`); }
+        versPont({ type: 'atlas-piece-ok', url: m.url });
+      },
+    };
+    versPont({ type: 'atlas-pieces', pieces: aCopier.map((p) => ({ url: p.url })) });
+  });
+  pontJira.attentePieces = null;
+  journal(`  ${copiees} pièce(s) jointe(s) copiée(s) dans Atlas.`);
+  return copiees;
+}
+window.addEventListener('message', (e) => {
+  if (!pontJira || e.source !== pontJira.fenetre || e.origin !== pontJira.origine) return;
+  const m = e.data || {};
+  if (m.type === 'atlas-jira') recevoirJira(m);
+  else if (m.type === 'atlas-piece' && pontJira.attentePieces) pontJira.attentePieces.recevoir(m);
+  else if (m.type === 'atlas-pieces-fin' && pontJira.attentePieces) pontJira.attentePieces.fini();
+});
 
 // ---------- Écritures ----------
 
@@ -2671,6 +2887,7 @@ document.addEventListener('drop', (e) => {
 });
 document.addEventListener('click', (evenement) => {
   const cible = evenement.target;
+  if (cible.closest && cible.closest('[data-favori]')) { evenement.preventDefault(); bulle('Fais glisser ce bouton dans la barre de favoris, sans cliquer dessus.'); return; }
   const renvoi = cible.closest && cible.closest('[data-source]');
   if (renvoi) {
     evenement.preventDefault();
@@ -2776,6 +2993,14 @@ document.addEventListener('click', (evenement) => {
       },
       'tickets-effacer': () => { etat.filtresTickets = { portee: 'tous', projet: '', theme: '', ouverts: false }; etat.recherche = null; etat.texteRecherche = ''; etat.infoRecherche = ''; if (location.hash !== '#tickets') location.hash = '#tickets'; else dessinerFond(); },
       'importer': () => importer(action),
+      'jira-ouvrir': () => ouvrirJiraImport(action.dataset.cle),
+      'favori-copier': async () => { await navigator.clipboard.writeText(codeFavori()); bulle('Code du favori copié'); },
+      'piece-ouvrir': async () => {
+        const fenetre = window.open('', '_blank');
+        const { data, error } = await base.storage.from('atlas-docs').createSignedUrl(action.dataset.chemin, 300);
+        if (error) { if (fenetre) fenetre.close(); bulle(error.message, true); return; }
+        if (fenetre) fenetre.location = data.signedUrl; else location.href = data.signedUrl;
+      },
       'copier-export': async () => { await navigator.clipboard.writeText(adresseExport(requete(action.dataset.cle))); bulle('Adresse copiée'); },
       'note-rapide': () => ouvrirSaisie(),
       'commentaires-plus': async () => { const y = window.scrollY; await chargerCommentaires(); dessinerFond(); window.scrollTo(0, y); },
@@ -2851,6 +3076,7 @@ document.addEventListener('click', (evenement) => {
       },
       'decision-lever': () => majDecision(action.dataset.decision, { statut: 'levee' }),
       'decision-reactiver': () => majDecision(action.dataset.decision, { statut: 'active' }),
+      'livrable-copier': async () => { const l = (etat.livrables || []).find((x) => x.id === action.dataset.livrable); if (l) { await navigator.clipboard.writeText(l.contenu || ''); bulle('Livrable copié'); } },
       'question-repondue': () => majQuestion(action.dataset.question, { statut: 'repondue', repondue_le: aujourdhui() }),
       'question-abandonner': () => majQuestion(action.dataset.question, { statut: 'abandonnee' }),
       'metier-copier': async () => {
@@ -3072,7 +3298,7 @@ document.addEventListener('submit', (evenement) => {
     } else if (type === 'question') {
       const texte = formulaire.elements.texte.value.trim();
       if (!texte) return;
-      const creees = await verifier(base.from('atlas_questions').insert({ sujet_id: formulaire.dataset.sujet, texte, destinataire: formulaire.elements.destinataire.value.trim() || null, posee_le: aujourdhui(), statut: 'ouverte' }).select(), 'Ajout de la question');
+      const creees = await verifier(base.from('atlas_questions').insert({ sujet_id: formulaire.dataset.sujet, texte, destinataire: formulaire.elements.destinataire.value.trim() || null, posee_le: aujourdhui(), statut: 'ouverte', nature: (formulaire.elements.nature && formulaire.elements.nature.value) || 'question' }).select(), 'Ajout de la question');
       etat.questions.push(...creees);
       router();
     } else if (type === 'decision') {
