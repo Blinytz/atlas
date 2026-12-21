@@ -1,12 +1,12 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=74';
-import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=74';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=74';
-import { rendreMarkdown } from './markdown.js?v=74';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=74';
-import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=74';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=74';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=75';
+import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=75';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=75';
+import { rendreMarkdown } from './markdown.js?v=75';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=75';
+import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=75';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=75';
 
-const VERSION = '74';
+const VERSION = '75';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -454,7 +454,7 @@ function afficherNav(actif) {
       <span class="version">v${VERSION}</span>
     </div>
     <i class="saut" aria-hidden="true"></i>
-    <div class="onglets">${ESPACE_CONNAISSANCE.includes(actif) ? `${onglet('encyclopedie', 'Encyclopédie')}${onglet('glossaire', 'Glossaire')}${onglet('documents', 'Documents')}${onglet('decisions', 'Décisions')}${onglet('cas', 'Cas d\'usage')}${onglet('carnet', 'Carnet')}` : `
+    <div class="onglets">${ESPACE_CONNAISSANCE.includes(actif) ? `${onglet('encyclopedie', 'Encyclopédie')}${onglet('glossaire', 'Glossaire')}${onglet('documents', 'Documents')}${onglet('decisions', 'Décisions')}${onglet('cas', 'Cas d\'usage')}` : `
       ${onglet('aujourdhui', 'Aujourd\'hui')}${onglet('agenda', 'À venir')}${onglet('demandes', 'Demandes')}${onglet('tableau', 'Tableau')}${onglet('projets', 'Projets')}${onglet('interlocuteurs', 'Interlocuteurs')}${onglet('metier', 'Métier')}${onglet('ateliers', 'Ateliers')}${onglet('suivis', 'Suivis')}${onglet('hors', 'Hors tickets')}${onglet('tickets', 'Tickets')}`}
     </div>`;
 }
@@ -939,7 +939,8 @@ function vueDecisions() {
 
 // ---------- Encyclopédie ----------
 
-const ETATS_FICHE = { brouillon: 'Brouillon', a_verifier: 'À vérifier', validee: 'Validée' };
+// Une fiche n'est signalée que lorsqu'une de ses sources est contredite (état a_verifier, posé par la routine).
+const ETATS_FICHE = { brouillon: 'Brouillon', a_verifier: 'Contradiction à trancher', validee: 'À jour' };
 const ETATS_SOURCE = { confirmee: 'Confirmée', a_verifier: 'À vérifier', contredite: 'Contredite' };
 const NATURES_SOURCE = { ticket: 'Ticket', document: 'Document', decision: 'Décision', note: 'Note', echange: 'Échange', autre: 'Autre' };
 function slugDe(texte) {
@@ -1027,7 +1028,7 @@ function vueEncyclopedie() {
   const toutes = etat.fiches || [];
   const fiches = toutes.filter(dansPerimetre).filter(dansFiliale);
   const domaines = [...new Set(fiches.map((f) => f.domaine))].sort((a, b) => a.localeCompare(b, 'fr'));
-  const aRelire = fiches.filter((f) => f.etat !== 'validee');
+  const aRelire = fiches.filter((f) => f.etat === 'a_verifier');
   const choix = etat.filtreDomaine && (etat.filtreDomaine === 'relire' || domaines.includes(etat.filtreDomaine)) ? etat.filtreDomaine : 'tous';
   const visibles = choix === 'relire' ? aRelire : choix === 'tous' ? fiches : fiches.filter((f) => f.domaine === choix);
   const ordonner = (l) => trierK(l, (f) => f.titre, (f) => f.maj_le);
@@ -1050,7 +1051,7 @@ function vueEncyclopedie() {
     <div class="k-cadre">
       <nav class="k-rail" aria-label="Domaines">
         ${entreeRail('Vue d\'ensemble', '', choix === 'tous', 'data-action="k-domaine" data-domaine="tous"')}
-        ${aRelire.length ? entreeRail('<i class="k-point a_verifier"></i>À relire', aRelire.length, choix === 'relire', 'data-action="k-domaine" data-domaine="relire"') : ''}
+        ${aRelire.length ? entreeRail('<i class="k-point a_verifier"></i>Contradictions', aRelire.length, choix === 'relire', 'data-action="k-domaine" data-domaine="relire"') : ''}
         <h3>Domaines</h3>
         ${domainesTries.map((d) => entreeRail(`<i class="k-per p-${perimetreDe(fiches.filter((f) => f.domaine === d).sort((a, b) => RANG_PERIMETRE[perimetreDe(a)] - RANG_PERIMETRE[perimetreDe(b)])[0])}"></i>${n(d)}`, fiches.filter((f) => f.domaine === d).length, choix === d, `data-action="k-domaine" data-domaine="${n(d)}"`)).join('')}
         <h3>Ailleurs</h3>
@@ -1160,7 +1161,7 @@ function vueFiche() {
       <nav class="k-fil"><a href="#encyclopedie">Encyclopédie</a><span>/</span><a href="#encyclopedie" data-action="k-domaine" data-domaine="${n(f.domaine)}">${n(f.domaine)}</a></nav>
       <div class="k-fiche-ligne"><div><h1>${n(f.titre)}</h1>${f.chapeau ? `<p class="k-chapeau">${n(f.chapeau)}</p>` : ''}
         <div class="k-meta"><span class="k-classement">${choixPerimetre('atlas_fiches', f.id, (etat.fiches.find((x) => x.id === f.id) || f).perimetre)}<input type="text" class="k-input-domaine" list="liste-domaines-fiche" value="${n(f.domaine)}" data-k-classer="atlas_fiches" data-id="${f.id}" data-champ="domaine" aria-label="Domaine"><datalist id="liste-domaines-fiche">${[...new Set((etat.fiches || []).map((x) => x.domaine))].map((d) => `<option value="${n(d)}">`).join('')}</datalist></span><details class="k-menu k-menu-filiales"><summary>${etiquettesFiliales(resume.filiales)}</summary><div class="k-menu-corps"><p class="doux petit">Pour quelles filiales cette fiche est-elle vraie ?</p>${FILIALES_K.map((x) => `<label class="k-case"><input type="checkbox" data-k-filiale="${f.id}" value="${x}" ${(resume.filiales || []).includes(x) ? 'checked' : ''}>${x}</label>`).join('')}</div></details><span>Version ${f.version}</span><span>mise à jour ${n(ilYA(f.maj_le))}</span>${f.verifiee_le ? `<span>vérifiée le ${n(jourCourt(f.verifiee_le))}</span>` : ''}<span>${sources.length} source${sources.length > 1 ? 's' : ''}</span></div></div>
-        <div class="k-fiche-actions"><div class="k-segments etat-${n(f.etat)}" role="radiogroup" aria-label="État de la fiche">${etats}</div><button class="bouton second" data-action="fiche-modifier" data-slug="${n(slug)}">Modifier</button></div></div>
+        <div class="k-fiche-actions">${f.etat === 'a_verifier' ? `<div class="k-segments etat-a_verifier"><label class="ici">Contradiction à trancher</label><button type="button" class="bouton second petit" data-action="fiche-tranchee" data-slug="${n(slug)}">Tranchée</button></div>` : ''}<button class="bouton second" data-action="fiche-modifier" data-slug="${n(slug)}">Modifier</button></div></div>
     </header>
     ${bougees.length ? `<p class="k-avis">${bougees.map((d) => puceNumevo(d, true)).join(' ')} a bougé depuis la dernière mise à jour de cette fiche. Je la reprends à la prochaine routine.</p>` : ''}
     <div class="k-fiche ${sommaire.length > 1 ? 'avec-sommaire' : ''}">
@@ -2425,12 +2426,13 @@ function vueImport() {
           <p><a class="bouton second" href="${n(codeFavori())}" data-favori>📥 Import Atlas</a></p>
           <p class="doux">Si le glisser ne marche pas : ajoute un favori quelconque, modifie-le, nomme-le « 📥 Import Atlas » et colle ce code à la place de l'adresse.</p>
           <button type="button" class="bouton second petit" data-action="favori-copier">Copier le code du favori</button></details></div>
-      <div class="carte"><h2>Déposer un export</h2>
+      <details class="carte autres-methodes"><summary><h2>Autres méthodes</h2><span class="doux">Export CSV, requêtes Jira</span></summary>
+        <h3>Déposer un export</h3>
         <p class="doux">Export Jira au format CSV (tous les champs).</p>
         <input type="file" id="fichiers" accept=".csv,text/csv,.json,application/json" multiple>
         <label class="case"><input type="checkbox" id="import-tout"> Garder tous les tickets du fichier, sans filtrer</label>
-        <button type="button" class="bouton" data-action="importer">Importer</button></div>
-      <div class="carte"><h2>Requêtes Jira</h2>${requetes}</div>
+        <button type="button" class="bouton" data-action="importer">Importer</button>
+        <h3>Requêtes Jira</h3>${requetes}</details>
       <div class="carte"><h2>Sauvegarde</h2>
         <p class="doux">${etat.sauvegardeLe ? `Dernière le ${dateCourte(etat.sauvegardeLe)}` : 'Aucune pour le moment'}</p>
         <button type="button" class="bouton second" data-action="sauvegarde-telecharger">Télécharger une sauvegarde</button></div>
@@ -2499,7 +2501,7 @@ async function importerComplement(donnees) {
   return nouvelles.length;
 }
 /** Enregistre des tickets convertis (export CSV ou API Jira). Retourne le lot retenu et le nombre de commentaires ajoutés. */
-async function enregistrerTickets(donnees, nom, toutGarder, journal) {
+async function enregistrerTickets(donnees, nom, toutGarder, journal, complet = false) {
   const connues = new Set((await toutLire('atlas_tickets', 'cle', 'cle')).map((t) => t.cle));
   const retenues = toutGarder
     ? new Set(donnees.tickets.map((t) => t.cle))
@@ -2514,10 +2516,28 @@ async function enregistrerTickets(donnees, nom, toutGarder, journal) {
   await envoyerParLots('atlas_tickets', tickets, { onConflict: 'cle', retour: 'cle' }, 100);
   await envoyerParLots('atlas_liens', lot.liens, { onConflict: 'source,cible,type', ignoreDuplicates: true, retour: 'source' });
   const notes = await envoyerParLots('atlas_notes', lot.notes, { onConflict: 'ticket_cle,empreinte', ignoreDuplicates: true, retour: 'id' });
+  if (complet) await retirerVersionsModifiees(lot, journal);
   const pieces = await envoyerParLots('atlas_pieces_jointes', lot.piecesJointes, { onConflict: 'ticket_cle,url', ignoreDuplicates: true, retour: 'id' });
   await verifier(base.from('atlas_imports').insert({ fichier: nom, tickets_crees: crees, tickets_maj: tickets.length - crees, notes_ajoutees: notes }), 'Enregistrement de l\'import');
   journal(`  ${crees} tickets créés, ${tickets.length - crees} mis à jour, ${notes} commentaires ajoutés, ${pieces} pièces jointes ajoutées.`);
   return { lot, notes };
+}
+/**
+ * Commentaire modifié dans Jira : l'ancienne version reste en base avec une autre empreinte.
+ * L'API renvoie tous les commentaires d'un ticket ; une note Jira de même ticket, auteur et minute
+ * qui n'y figure plus est une version périmée, retirée.
+ */
+async function retirerVersionsModifiees(lot, journal) {
+  const actuelles = new Set(lot.notes.map((x) => `${x.ticket_cle}|${x.empreinte}`));
+  const cles = new Set(lot.notes.map((x) => `${x.ticket_cle}|${x.auteur}|${Date.parse(x.date_note)}`));
+  const tickets = [...new Set(lot.notes.map((x) => x.ticket_cle))];
+  const perimees = [];
+  for (let i = 0; i < tickets.length; i += 100) {
+    const lignes = await verifier(base.from('atlas_notes').select('id,ticket_cle,auteur,date_note,empreinte').eq('provenance', 'jira').in('ticket_cle', tickets.slice(i, i + 100)), 'Lecture des commentaires');
+    for (const l of lignes) if (!actuelles.has(`${l.ticket_cle}|${l.empreinte}`) && cles.has(`${l.ticket_cle}|${l.auteur}|${Date.parse(l.date_note)}`)) perimees.push(l.id);
+  }
+  for (let i = 0; i < perimees.length; i += 100) await verifier(base.from('atlas_notes').delete().in('id', perimees.slice(i, i + 100)), 'Versions périmées');
+  if (perimees.length) journal(`  ${perimees.length} ancienne(s) version(s) de commentaires modifiés retirée(s).`);
 }
 /** Après l'enregistrement : demandes reconstruites, rechargement et récapitulatif. */
 async function finirImport(avant, notesAjoutees, journal) {
@@ -2604,7 +2624,7 @@ async function recevoirJira(paquet) {
     if (paquet.moi && moi() && paquet.moi !== moi()) journal(`Attention : Jira est ouvert au nom de ${paquet.moi}, Atlas attend ${moi()}.`);
     journal(`Reçu de Jira : ${(paquet.tickets || []).length} tickets.`);
     const nom = `Jira direct (${pontJira ? pontJira.cle.replace(/^jql_/, '') : 'requête'})`;
-    const { lot, notes } = await enregistrerTickets(convertirApi(paquet, moi()), nom, false, journal);
+    const { lot, notes } = await enregistrerTickets(convertirApi(paquet, moi()), nom, false, journal, true);
     versPont({ type: 'atlas-etape', texte: 'Atlas enregistre les pièces jointes…' });
     const copiees = await copierPieces(lot.piecesJointes, journal);
     const recap = await finirImport(avant, notes, journal);
@@ -3036,6 +3056,7 @@ document.addEventListener('click', (evenement) => {
       'tickets-effacer': () => { etat.filtresTickets = { portee: 'tous', projet: '', theme: '', ouverts: false }; etat.recherche = null; etat.texteRecherche = ''; etat.infoRecherche = ''; if (location.hash !== '#tickets') location.hash = '#tickets'; else dessinerFond(); },
       'importer': () => importer(action),
       'jira-ouvrir': () => ouvrirJiraImport(action.dataset.cle),
+      'fiche-tranchee': async () => { const f = (etat.fiches || []).find((x) => x.slug === action.dataset.slug); if (!f) return; await verifier(base.from('atlas_fiches').update({ etat: 'validee', verifiee_le: aujourdhui() }).eq('id', f.id), 'Fiche'); f.etat = 'validee'; dessinerFond(); bulle('Contradiction tranchée'); },
       'pj-extraire': async () => { action.disabled = true; const journal = journalImport(); await extrairePiecesEnAttente(journal, 500); journal('Lecture terminée.'); action.disabled = false; },
       'favori-copier': async () => { await navigator.clipboard.writeText(codeFavori()); bulle('Code du favori copié'); },
       'piece-ouvrir': async () => {

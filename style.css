@@ -1118,3 +1118,8 @@ body.k-depot-actif .k-depot-voile { display: grid; }
 .texte-pj { margin: 2px 0 8px; font-size: 13px; }
 .texte-pj summary { cursor: pointer; color: var(--doux, #5e6c84); }
 .texte-pj pre { white-space: pre-wrap; max-height: 300px; overflow: auto; background: var(--fond-doux, #f6f7f9); padding: 8px 10px; border-radius: 6px; font-size: 12.5px; }
+.autres-methodes > summary { display: flex; align-items: baseline; gap: 12px; cursor: pointer; list-style: none; }
+.autres-methodes > summary::-webkit-details-marker { display: none; }
+.autres-methodes > summary h2 { margin: 0; }
+.autres-methodes[open] > summary { margin-bottom: 10px; }
+.autres-methodes h3 { margin: 16px 0 6px; font-size: 15px; }
