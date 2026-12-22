@@ -1,6 +1,6 @@
 // Rendu Markdown réduit pour les fiches de l'encyclopédie : titres, paragraphes, listes, tableaux,
 // citations, gras, italique, code, liens, renvois aux sources [^n] et liens vers d'autres fiches [[slug]].
-import { neutraliser as n } from './texte.js?v=80';
+import { neutraliser as n } from './texte.js?v=81';
 
 /** Titres des fiches et ancienneté des sources, fournis par l'application au moment du rendu. */
 let titresConnus = new Map();

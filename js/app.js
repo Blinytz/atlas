@@ -1,12 +1,12 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=80';
-import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=80';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=80';
-import { rendreMarkdown, definirTitres } from './markdown.js?v=80';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=80';
-import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=80';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=80';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=81';
+import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=81';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=81';
+import { rendreMarkdown, definirTitres } from './markdown.js?v=81';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=81';
+import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=81';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=81';
 
-const VERSION = '80';
+const VERSION = '81';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -778,9 +778,9 @@ function vueAujourdhui() {
   const silences = sansNouvelles();
   const contradictions = (etat.questions || []).filter((q) => q.statut === 'ouverte' && q.nature === 'contradiction');
   const pluriel = (v, un, plusieurs) => `<li><b>${v}</b>${v > 1 ? plusieurs : un}</li>`;
-  const widgetRegul = `<section class="carte bloc regul"><h2>À régulariser</h2>
+  const widgetRegul = `<section class="carte bloc regul ${nbRegul ? '' : 'a-jour'}"><h2>À régulariser</h2>
     ${nbRegul ? `<ul>${r.retards.length ? pluriel(r.retards.length, 'échéance dépassée', 'échéances dépassées') : ''}${r.sansCriticite.length ? pluriel(r.sansCriticite.length, 'criticité manquante', 'criticités manquantes') : ''}${r.sansAction.length ? pluriel(r.sansAction.length, 'demande sans prochaine action', 'demandes sans prochaine action') : ''}${r.statuts.length ? pluriel(r.statuts.length, 'statut Jira à corriger', 'statuts Jira à corriger') : ''}</ul>
-    <a class="bouton" href="#tickets/regul">Voir la liste</a>` : '<p class="doux">Rien à régulariser.</p>'}</section>`;
+    <a class="bouton" href="#tickets/regul">Voir la liste</a>` : '<p>Rien à régulariser.</p>'}</section>`;
   const widgetMetier = `<section class="carte bloc metier-accueil"><h2>Métier</h2>
     ${prets.length ? `<h3>Avancements à envoyer <small>${prets.length}</small></h3><div class="puces-pretes">${prets.sort((a, b) => Number(b.cle.split('-')[1]) - Number(a.cle.split('-')[1])).map((d) => puceNumevo(d, true)).join('')}</div>` : ''}
     ${silences.length ? `<h3>Sans nouvelles depuis longtemps <small>${silences.length}</small></h3><div class="silences">${silences.slice(0, 6).map(({ d, jours, jamais }) => `<div class="silence" data-aller="demande/${n(d.cle)}" tabindex="0">${puceNumevo(d)}<span>${n(d.titre)}</span><time>${jamais ? 'jamais' : `${Math.round(jours / 5)} sem.`}</time></div>`).join('')}${silences.length > 6 ? `<p class="doux">et ${silences.length - 6} autre${silences.length - 6 > 1 ? 's' : ''}</p>` : ''}</div>` : ''}
