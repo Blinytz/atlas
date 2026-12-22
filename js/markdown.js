@@ -1,6 +1,6 @@
 // Rendu Markdown réduit pour les fiches de l'encyclopédie : titres, paragraphes, listes, tableaux,
 // citations, gras, italique, code, liens, renvois aux sources [^n] et liens vers d'autres fiches [[slug]].
-import { neutraliser as n } from './texte.js?v=82';
+import { neutraliser as n } from './texte.js?v=83';
 
 /** Titres des fiches et ancienneté des sources, fournis par l'application au moment du rendu. */
 let titresConnus = new Map();
@@ -17,6 +17,11 @@ function enLigne(texte) {
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
 }
 
+/** Schéma en ligne : une ligne par enchaînement, « Titre : détail > Titre : détail ». */
+function schema(rangs) {
+  return `<div class="schema-md">${rangs.map((r) => `<ol>${r.split(' > ').map((c) => { const k = c.indexOf(' : '); const [t, d] = k < 0 ? [c, ''] : [c.slice(0, k), c.slice(k + 3)]; return `<li><b>${enLigne(t.trim())}</b>${d ? `<span>${enLigne(d.trim())}</span>` : ''}</li>`; }).join('')}</ol>`).join('')}</div>`;
+}
+
 export function rendreMarkdown(source, donnees = {}) {
   contexte = { titres: donnees.titres || titresConnus, anciennes: donnees.anciennes || new Map() };
   const lignes = String(source || '').replace(/\r/g, '').split('\n');
@@ -25,6 +30,14 @@ export function rendreMarkdown(source, donnees = {}) {
   while (i < lignes.length) {
     const l = lignes[i];
     if (!l.trim()) { i++; continue; }
+    if (/^```schema\s*$/.test(l)) {
+      const rangs = [];
+      i++;
+      while (i < lignes.length && !/^```/.test(lignes[i])) { if (lignes[i].trim()) rangs.push(lignes[i]); i++; }
+      i++;
+      html.push(schema(rangs));
+      continue;
+    }
     const titre = l.match(/^(#{1,4})\s+(.*)$/);
     if (titre) { const niv = Math.min(4, titre[1].length + 1); const ancre = titre[2].toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); html.push(`<h${niv} id="s-${ancre}">${enLigne(titre[2])}</h${niv}>`); i++; continue; }
     if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < lignes.length && /^\s*\|?\s*:?-{2,}/.test(lignes[i + 1])) {
@@ -62,7 +75,7 @@ export function rendreMarkdown(source, donnees = {}) {
       continue;
     }
     const para = [];
-    while (i < lignes.length && lignes[i].trim() && !/^(#{1,4}\s|>|\s*[-*]\s|\s*\d+[.)]\s|\s*\|)/.test(lignes[i])) para.push(lignes[i++].trim());
+    while (i < lignes.length && lignes[i].trim() && !/^(#{1,4}\s|```schema|>|\s*[-*]\s|\s*\d+[.)]\s|\s*\|)/.test(lignes[i])) para.push(lignes[i++].trim());
     if (para.length) html.push(`<p>${enLigne(para.join(' '))}</p>`); else i++;
   }
   return html.join('\n');
