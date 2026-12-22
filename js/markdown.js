@@ -1,18 +1,24 @@
 // Rendu Markdown réduit pour les fiches de l'encyclopédie : titres, paragraphes, listes, tableaux,
 // citations, gras, italique, code, liens, renvois aux sources [^n] et liens vers d'autres fiches [[slug]].
-import { neutraliser as n } from './texte.js?v=79';
+import { neutraliser as n } from './texte.js?v=80';
+
+/** Titres des fiches et ancienneté des sources, fournis par l'application au moment du rendu. */
+let titresConnus = new Map();
+export function definirTitres(titres) { titresConnus = titres; }
+let contexte = { titres: new Map(), anciennes: new Map() };
 
 function enLigne(texte) {
   return n(texte)
     .replace(/`([^`]+)`/g, '<code>$1</code>')
     .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>')
-    .replace(/(?:\[\^\d+\])+/g, (m) => `<sup class="renvoi">${[...m.matchAll(/\d+/g)].map((x) => `<a href="#" data-source="${x[0]}">${x[0]}</a>`).join('<span>,</span>')}</sup>`)
-    .replace(/\[\[([a-z0-9-]+)(?:\|([^\]]+))?\]\]/g, (m, slug, libelle) => `<a class="lien-fiche" href="#fiche/${slug}">${libelle || slug}</a>`)
+    .replace(/(?:\[\^\d+\])+/g, (m) => `<sup class="renvoi">${[...m.matchAll(/\d+/g)].map((x) => `<a href="#" data-source="${x[0]}"${contexte.anciennes.has(x[0]) ? ` class="ancienne" title="Source de ${n(contexte.anciennes.get(x[0]))}"` : ''}>${x[0]}</a>`).join('<span>,</span>')}</sup>`)
+    .replace(/\[\[([a-z0-9-]+)(?:\|([^\]]+))?\]\]/g, (m, slug, libelle) => `<a class="lien-fiche" href="#fiche/${slug}">${libelle || n(contexte.titres.get(slug) || slug)}</a>`)
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
 }
 
-export function rendreMarkdown(source) {
+export function rendreMarkdown(source, donnees = {}) {
+  contexte = { titres: donnees.titres || titresConnus, anciennes: donnees.anciennes || new Map() };
   const lignes = String(source || '').replace(/\r/g, '').split('\n');
   const html = [];
   let i = 0;

@@ -1,12 +1,12 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=79';
-import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=79';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=79';
-import { rendreMarkdown } from './markdown.js?v=79';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=79';
-import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=79';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=79';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=80';
+import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=80';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=80';
+import { rendreMarkdown, definirTitres } from './markdown.js?v=80';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=80';
+import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=80';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=80';
 
-const VERSION = '79';
+const VERSION = '80';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -271,7 +271,7 @@ async function ouvrirApplication() {
 
 async function charger() {
   const depuis = new Date(Date.now() - 10 * 86400000).toISOString();
-  const [reglages, tickets, sujets, liaisons, taches, recents, personnesConnues, derniersImports, lignesRoutine, derniersMots, decisions, questions, fiches, glossaire, documents, casUsage, casFiliales, observations, versionsRegistre, ateliers, recettes, casTest] = await Promise.all([
+  const [reglages, tickets, sujets, liaisons, taches, recents, personnesConnues, derniersImports, lignesRoutine, derniersMots, decisions, questions, fiches, glossaire, documents, casUsage, casFiliales, observations, versionsRegistre, ateliers, recettes, casTest, sourcesFiches] = await Promise.all([
     verifier(base.from('atlas_reglages').select('cle,valeur'), 'Lecture des réglages'),
     toutLire('atlas_tickets', COLONNES_TICKET, 'cle'),
     toutLire('atlas_sujets', '*', 'cree_le,id'),
@@ -294,6 +294,7 @@ async function charger() {
     toutLire('atlas_ateliers', '*', 'date_atelier,id').catch(() => []),
     toutLire('atlas_recettes', '*', 'cree_le,id').catch(() => []),
     toutLire('atlas_cas_test', '*', 'recette_id,numero').catch(() => []),
+    toutLire('atlas_fiche_sources', 'fiche_id,numero,date_source', 'fiche_id,numero').catch(() => []),
   ]);
   const [sujetCas, dependances, livrables, gabarits] = await Promise.all([
     toutLire('atlas_sujet_cas', '*', 'sujet_id,id').catch(() => []),
@@ -309,6 +310,9 @@ async function charger() {
   etat.decisions = decisions;
   etat.questions = questions;
   etat.fiches = fiches;
+  etat.agesFiches = agesFiches(sourcesFiches);
+  etat.sectionsK = null;
+  definirTitres(new Map(fiches.map((f) => [f.slug, f.titre])));
   etat.glossaire = glossaire;
   etat.documents = documents;
   etat.cas = casUsage;
@@ -1051,15 +1055,15 @@ const LIB_PERIMETRE = Object.fromEntries(PERIMETRES);
 const RANG_PERIMETRE = Object.fromEntries(PERIMETRES.map(([k], i) => [k, i]));
 function lireLocal(cle) { try { return localStorage.getItem(cle); } catch (e) { return null; } }
 function ecrireLocal(cle, v) { try { localStorage.setItem(cle, v); } catch (e) { /* préférence perdue au rechargement, sans gravité */ } }
-const FILIALES_K = ['Sider', 'Bricodeal', 'MPS', 'Lumergy', 'Cazabox', 'Domotelec', 'Youpalo', 'Groupe'];
-const COULEUR_FILIALE_K = { Sider: 'var(--f-sider)', Bricodeal: 'var(--f-bricodeal)', MPS: 'var(--f-mps)', Lumergy: 'var(--f-mps)', Groupe: 'var(--f-qerys)' };
+const FILIALES_K = ['Sider', 'Bricodeal', 'MPS', 'ACD', 'ESF', 'Lumergy', 'Cazabox', 'Domotelec', 'Youpalo', 'Groupe'];
+const COULEUR_FILIALE_K = { Sider: 'var(--f-sider)', Bricodeal: 'var(--f-bricodeal)', MPS: 'var(--f-mps)', ACD: 'var(--f-mps)', ESF: 'var(--f-mps)', Lumergy: 'var(--f-mps)', Groupe: 'var(--f-qerys)' };
 /** Filiales pour lesquelles une fiche est vraie. Sans filiale renseignée, la fiche le dit. */
 function etiquettesFiliales(liste) {
   const l = (liste || []).filter(Boolean);
   return `<span class="k-filiales">${l.length ? l.map((f) => `<i style="--cf:${COULEUR_FILIALE_K[f] || 'var(--f-aucune)'}">${n(f)}</i>`).join('') : '<i class="a-preciser">Filiale à préciser</i>'}</span>`;
 }
 function vueFiliale() { return etat.vueFiliale || lireLocal('atlas-filiale-k') || 'toutes'; }
-function dansFiliale(f) { const v = vueFiliale(); const l = f.filiales || []; return v === 'toutes' || l.includes(v) || l.includes('Groupe') || (v === 'MPS' && l.includes('Lumergy')) || (v === 'Lumergy' && l.includes('MPS')); }
+function dansFiliale(f) { const v = vueFiliale(); const l = f.filiales || []; return v === 'toutes' || l.includes(v) || l.includes('Groupe') || (['MPS', 'ACD', 'ESF'].includes(v) && l.includes('Lumergy')) || (v === 'Lumergy' && l.includes('MPS')); }
 function classePer(x) { return x.perimetre ? `p-${perimetreDe(x)}` : ''; }
 function vuePerimetre() { return etat.vuePerimetre || lireLocal('atlas-perimetre') || 'mien'; }
 function perimetreDe(x) { return x.perimetre && LIB_PERIMETRE[x.perimetre] ? x.perimetre : 'autre'; }
@@ -1108,6 +1112,89 @@ function marqueNouveau(date, cree) {
   return `<i class="k-nouveau">${cree && String(cree) > String(vuLe()) ? 'Nouveau' : 'Modifié'}</i>`;
 }
 
+// ---------- Âge des informations et recherche dans l'encyclopédie ----------
+
+const MOIS_COURTS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+function moisAn(d) { const [a, m] = String(d).split('-'); return `${MOIS_COURTS[Number(m) - 1]} ${a}`; }
+/** Une source est ancienne au-delà de deux ans. */
+function estAncienne(d) { const l = new Date(); l.setFullYear(l.getFullYear() - 2); return Boolean(d) && String(d).slice(0, 10) < l.toISOString().slice(0, 10); }
+/** Pour chaque fiche : date de sa source la plus récente, nombre de sources anciennes et de sources sans date. */
+function agesFiches(sources) {
+  const ages = new Map();
+  for (const x of sources) {
+    const a = ages.get(x.fiche_id) || { derniere: null, anciennes: 0, sansDate: 0, total: 0 };
+    a.total++;
+    if (!x.date_source) a.sansDate++;
+    else { if (!a.derniere || x.date_source > a.derniere) a.derniere = x.date_source; if (estAncienne(x.date_source)) a.anciennes++; }
+    ages.set(x.fiche_id, a);
+  }
+  return ages;
+}
+function ageCourt(f) {
+  const a = (etat.agesFiches || new Map()).get(f.id);
+  if (!a) return '<span class="k-age"></span>';
+  return a.derniere ? `<span class="k-age ${estAncienne(a.derniere) ? 'ancien' : ''}" title="Source la plus récente">${moisAn(a.derniere)}</span>` : '<span class="k-age sans" title="Aucune source datée">non daté</span>';
+}
+const MOTS_VIDES = new Set('a au aux avec ce ces cette chez comment dans de des du elle en est et fait il ils je la le les leur ma marche mes mon ne nos notre nous on ou par pas pour quand que quel quelle quels quelles qui quoi sa se ses son sont sur telle tel un une vos votre y passe passer fonctionne fonctionnent'.split(' '));
+function motsCherches(q) { return [...new Set(normaliser(q).split(/[^a-z0-9]+/).filter((m) => m.length > 1 && !MOTS_VIDES.has(m)).map((m) => (m.length > 4 ? m.replace(/[sx]$/, '') : m)))]; }
+/** Le mot cherché doit commencer un mot du texte : « stock » ne trouve pas « déstockage ». */
+const contientMot = (texte, m) => ` ${texte}`.includes(` ${m}`);
+function sectionsFiche(f) {
+  if (etat.sectionsK && etat.sectionsK.get(f.id)) return etat.sectionsK.get(f.id);
+  const sections = [];
+  let titre = '';
+  let ancre = '';
+  let lignes = [];
+  const fermer = () => { if (lignes.length) sections.push({ titre, ancre, lignes }); lignes = []; };
+  for (const l of String(f.contenu || '').split('\n')) {
+    const m = l.match(/^#{2,3}\s+(.*)$/);
+    if (m) { fermer(); titre = m[1].replace(/\*\*|`/g, ''); ancre = `s-${normaliser(m[1]).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`; } else if (l.trim() && !/^\|[\s:|-]+\|$/.test(l)) lignes.push(l);
+  }
+  fermer();
+  if (!etat.sectionsK) etat.sectionsK = new Map();
+  const r = sections.filter((x) => !/^(Voir aussi|Historique)$/.test(x.titre)).map((x) => ({ ...x, texte: normaliser(`${x.titre} ${x.lignes.join(' ').replace(/\[\[[^\]]*\]\]/g, '')}`), normales: x.lignes.map((l) => normaliser(l.replace(/\[\[[^\]]*\]\]/g, ''))) }));
+  etat.sectionsK.set(f.id, r);
+  return r;
+}
+function propre(l) { return l.replace(/\[\^\d+\]/g, '').replace(/\[\[([a-z0-9-]+)(?:\|([^\]]+))?\]\]/g, (m, x, y) => y || (etat.fiches.find((f) => f.slug === x) || {}).titre || x).replace(/\*\*|`/g, '').replace(/^\s*(?:[-*]|\d+\.)\s+/, '').replace(/^\s*\|\s*\|?\s*|\s*\|\s*$/g, '').replace(/\s*\|\s*/g, ' · ').trim(); }
+/** Cherche tous les mots dans les fiches entières, et donne pour chacune le passage le plus proche. */
+function chercherFiches(q) {
+  const mots = motsCherches(q);
+  if (!mots.length) return [];
+  const trouvees = [];
+  for (const f of (etat.fiches || []).filter(dansFiliale)) {
+    const titre = normaliser(f.titre); const chapeau = normaliser(f.chapeau || ''); const filiales = normaliser((f.filiales || []).join(' '));
+    const sections = sectionsFiche(f);
+    let score = 0; let tous = true;
+    for (const m of mots) {
+      const ici = (contientMot(titre, m) || contientMot(filiales, m) ? 12 : 0) + (contientMot(chapeau, m) ? 5 : 0) + Math.min(4, sections.filter((x) => contientMot(x.texte, m)).length);
+      if (!ici) { tous = false; break; }
+      score += ici;
+    }
+    if (!tous) continue;
+    let meilleure = null; let point = -1;
+    for (const x of sections) {
+      const p = mots.filter((m) => contientMot(x.texte, m)).length * 10 + mots.filter((m) => contientMot(normaliser(x.titre), m)).length * 8;
+      if (p > point) { point = p; meilleure = x; }
+    }
+    let extrait = '';
+    if (meilleure) {
+      let mieux = -1;
+      meilleure.normales.forEach((l, i) => { const p = mots.filter((m) => contientMot(l, m)).length; if (p > mieux) { mieux = p; extrait = meilleure.lignes[i]; } });
+    }
+    if (f.domaine === 'Immersions') score -= 4;
+    trouvees.push({ f, score: score + point / 5, section: meilleure, extrait: propre(extrait) });
+  }
+  return trouvees.sort((a, b) => b.score - a.score).slice(0, 15);
+}
+function resultatsK(q) {
+  const mots = motsCherches(q);
+  const r = chercherFiches(q);
+  const termes = (etat.glossaire || []).filter((t) => mots.length && mots.every((m) => contientMot(normaliser(`${t.terme} ${(t.synonymes || []).join(' ')}`), m))).slice(0, 3);
+  const court = (t) => (t.length > 260 ? `${t.slice(0, 257)}…` : t);
+  return `${termes.map((t) => `<div class="k-trouve-terme"><b>${n(t.terme)}</b><span>${n(t.definition)}</span></div>`).join('')}${r.map((x) => `<a class="k-trouve ${classePer(x.f)}" href="#fiche/${n(x.f.slug)}" data-section="${n(x.section ? x.section.ancre : '')}"><span class="k-trouve-tete"><b>${n(x.f.titre)}</b>${etiquettesFiliales(x.f.filiales)}${ageCourt(x.f)}</span>${x.section && x.section.titre ? `<small>${n(x.section.titre)}</small>` : ''}<span class="k-trouve-extrait">${n(court(x.extrait))}</span></a>`).join('')}`;
+}
+
 /** Dans la fiche d'une demande : ce que la base de connaissance sait de ce sujet. */
 function blocConnaissanceLiee(d) {
   const fs = (etat.fiches || []).filter((f) => (f.sujets || []).includes(d.id));
@@ -1130,7 +1217,7 @@ function vueEncyclopedie() {
   const ordonner = (l) => trierK(l, (f) => f.titre, (f) => f.maj_le);
   const nouveautes = [...toutes.filter((f) => String(f.maj_le || '') > String(vuLe())).map((f) => ({ type: 'fiche', x: f, date: f.maj_le })), ...(etat.documents || []).filter((d) => d.statut === 'actif' && String(d.cree_le || '') > String(vuLe())).map((d) => ({ type: 'doc', x: d, date: d.cree_le }))].sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const aRevoir = toutes.filter((f) => demandesBougees(f).length);
-  const ligne = (f) => `<a class="k-ligne k-ligne-fiche ${classePer(f)}" href="#fiche/${n(f.slug)}" data-texte="${n(`${f.titre} ${f.chapeau || ''} ${f.domaine}`.toLowerCase())}"><span class="k-nom">${n(f.titre)}${marqueNouveau(f.maj_le, f.cree_le)}</span><span class="k-resume">${n(texteBrut(f.chapeau || '', 160))}</span>${etiquettesFiliales(f.filiales)}${pointEtat(f.etat)}</a>`;
+  const ligne = (f) => `<a class="k-ligne k-ligne-fiche ${classePer(f)}" href="#fiche/${n(f.slug)}" data-texte="${n(`${f.titre} ${f.chapeau || ''} ${f.domaine}`.toLowerCase())}"><span class="k-nom">${n(f.titre)}${marqueNouveau(f.maj_le, f.cree_le)}</span><span class="k-resume">${n(texteBrut(f.chapeau || '', 160))}</span>${etiquettesFiliales(f.filiales)}${ageCourt(f)}${pointEtat(f.etat)}</a>`;
   // Domaines rangés par périmètre dominant, puis par nom
   const rangDomaine = (d) => Math.min(...fiches.filter((f) => f.domaine === d).map((f) => RANG_PERIMETRE[perimetreDe(f)]));
   const domainesTries = domaines.slice().sort((a, b) => rangDomaine(a) - rangDomaine(b) || a.localeCompare(b, 'fr'));
@@ -1142,7 +1229,7 @@ function vueEncyclopedie() {
   const nouvelle = `<form class="k-form" data-form="fiche-nouvelle"><label>Titre<input type="text" name="titre" placeholder="Promotions chez Sider" required autocomplete="off"></label><label>Domaine<input type="text" name="domaine" list="liste-domaines" required autocomplete="off"></label><datalist id="liste-domaines">${[...new Set(toutes.map((f) => f.domaine))].map((d) => `<option value="${n(d)}">`).join('')}</datalist><button class="bouton" type="submit">Créer la fiche</button></form>`;
   const paquet = `<p class="doux petit">Fichier préparé par Claude. Une fiche qui existe déjà reçoit une nouvelle version.</p><label class="bouton second k-fichier"><input type="file" id="paquet-connaissance" accept=".json">Choisir le fichier</label><div id="journal-paquet" class="journal-docs" aria-live="polite"></div>`;
   const listeGroupee = (l) => [...new Set(l.map((f) => f.domaine))].sort((a, b) => rangDomaine(a) - rangDomaine(b) || a.localeCompare(b, 'fr')).map((g) => `<section class="k-groupe"><h2 class="k-groupe-titre">${n(g)} <small>${l.filter((f) => f.domaine === g).length}</small></h2><div class="k-liste">${ordonner(l.filter((f) => f.domaine === g)).map(ligne).join('')}</div></section>`).join('');
-  return `${enteteK('Encyclopédie', [`<b>${fiches.length}</b> fiche${fiches.length > 1 ? 's' : ''} dans ce périmètre`, aRelire.length ? `<b class="k-a-relire">${aRelire.length}</b> à relire` : ''], { recherche: { id: 'filtre-fiches', texte: 'Chercher une fiche' }, actions: `${menuK('Importer', paquet)}${menuK('Nouvelle fiche', nouvelle, { principal: true })}` })}
+  return `${enteteK('Encyclopédie', [`<b>${fiches.length}</b> fiche${fiches.length > 1 ? 's' : ''} dans ce périmètre`, aRelire.length ? `<b class="k-a-relire">${aRelire.length}</b> à relire` : ''], { recherche: { id: 'filtre-fiches', texte: 'Commande Bricodeal, avoir MPS…' }, actions: `${menuK('Importer', paquet)}${menuK('Nouvelle fiche', nouvelle, { principal: true })}` })}
     ${barrePerimetre(toutes.filter(dansFiliale), { filiale: true })}
     <div class="k-cadre">
       <nav class="k-rail" aria-label="Domaines">
@@ -1162,7 +1249,8 @@ function vueEncyclopedie() {
           </div>` : ''}
           <div class="k-cartes">${domainesTries.map(carte).join('') || '<p class="vide">Aucune fiche dans ce périmètre.</p>'}</div>
         </div>
-        <div class="k-tout" hidden>${listeGroupee(fiches)}</div>` : listeGroupee(visibles) || '<p class="vide">Aucune fiche.</p>'}
+        ` : listeGroupee(visibles) || '<p class="vide">Aucune fiche.</p>'}
+        <div class="k-resultats" hidden></div>
         <p class="vide k-aucun" hidden>Aucune fiche ne correspond.</p>
       </div>
     </div>`;
@@ -1230,6 +1318,8 @@ function vueFiche() {
   }
   if (c.absente) return `${enteteK('Fiche introuvable')}<p><a href="#encyclopedie">Retour à l'encyclopédie</a></p>`;
   const { fiche: f, sources, versions } = c;
+  const dates = sources.map((x) => x.date_source).filter(Boolean).sort();
+  const anciennes = new Map(sources.filter((x) => estAncienne(x.date_source)).map((x) => [String(x.numero), moisAn(x.date_source)]));
   const lies = (f.sujets || []).map((id) => etat.demandes.find((d) => d.id === id)).filter(Boolean);
   const decs = (etat.decisions || []).filter((x) => x.statut === 'active' && lies.some((d) => x.sujet_id === d.id));
   if (etat.ficheEdition === slug) {
@@ -1252,17 +1342,17 @@ function vueFiche() {
   const apres = rangIci >= 0 && rangIci < voisines.length - 1 ? voisines[rangIci + 1] : null;
   const citeePar = (etat.fiches || []).filter((x) => x.slug !== f.slug && String(x.contenu || '').includes(`[[${f.slug}`));
   const etats = Object.entries(ETATS_FICHE).map(([k, v]) => `<label class="${f.etat === k ? 'ici' : ''}"><input type="radio" name="etat-fiche" value="${k}" data-fiche-etat="${n(slug)}" ${f.etat === k ? 'checked' : ''}>${v}</label>`).join('');
-  const ligneSource = (x) => `<div class="source ${n(x.etat)}" id="src-${x.numero}"><b>${x.numero}</b><div><span class="nature">${n(NATURES_SOURCE[x.nature] || x.nature)}</span> ${x.nature === 'ticket' && x.ref ? lienJira(x.ref, n(x.ref)) : x.nature === 'document' && x.ref && (etat.documents || []).some((d) => d.id === x.ref) ? `<a href="#document/${n(x.ref)}">${n(x.libelle || 'Document')}</a>` : n(x.libelle || x.ref || '')}${x.date_source ? ` <small class="doux">${n(jourCourt(x.date_source))}</small>` : ''}${x.etat !== 'confirmee' ? ` <span class="etat-source">${n(ETATS_SOURCE[x.etat])}</span>` : ''}${x.nature === 'ticket' && x.libelle ? `<p>${n(x.libelle)}</p>` : ''}${x.extrait ? `<p class="doux">${n(x.extrait)}</p>` : ''}${x.commentaire ? `<p class="commentaire-source">${n(x.commentaire)}</p>` : ''}</div></div>`;
+  const ligneSource = (x) => `<div class="source ${n(x.etat)}" id="src-${x.numero}"><b>${x.numero}</b><div><span class="nature">${n(NATURES_SOURCE[x.nature] || x.nature)}</span> ${x.nature === 'ticket' && x.ref ? lienJira(x.ref, n(x.ref)) : x.nature === 'document' && x.ref && (etat.documents || []).some((d) => d.id === x.ref) ? `<a href="#document/${n(x.ref)}">${n(x.libelle || 'Document')}</a>` : n(x.libelle || x.ref || '')}${x.date_source ? ` <small class="${estAncienne(x.date_source) ? 'k-anciennes' : 'doux'}">${n(estAncienne(x.date_source) ? moisAn(x.date_source) : jourCourt(x.date_source))}</small>` : ' <small class="doux">sans date</small>'}${x.etat !== 'confirmee' ? ` <span class="etat-source">${n(ETATS_SOURCE[x.etat])}</span>` : ''}${x.nature === 'ticket' && x.libelle ? `<p>${n(x.libelle)}</p>` : ''}${x.extrait ? `<p class="doux">${n(x.extrait)}</p>` : ''}${x.commentaire ? `<p class="commentaire-source">${n(x.commentaire)}</p>` : ''}</div></div>`;
   return `<header class="k-fiche-tete">
       <nav class="k-fil"><a href="#encyclopedie">Encyclopédie</a><span>/</span><a href="#encyclopedie" data-action="k-domaine" data-domaine="${n(f.domaine)}">${n(f.domaine)}</a></nav>
       <div class="k-fiche-ligne"><div><h1>${n(f.titre)}</h1>${f.chapeau ? `<p class="k-chapeau">${n(f.chapeau)}</p>` : ''}
-        <div class="k-meta"><span class="k-classement">${choixPerimetre('atlas_fiches', f.id, (etat.fiches.find((x) => x.id === f.id) || f).perimetre)}<input type="text" class="k-input-domaine" list="liste-domaines-fiche" value="${n(f.domaine)}" data-k-classer="atlas_fiches" data-id="${f.id}" data-champ="domaine" aria-label="Domaine"><datalist id="liste-domaines-fiche">${[...new Set((etat.fiches || []).map((x) => x.domaine))].map((d) => `<option value="${n(d)}">`).join('')}</datalist></span><details class="k-menu k-menu-filiales"><summary>${etiquettesFiliales(resume.filiales)}</summary><div class="k-menu-corps"><p class="doux petit">Pour quelles filiales cette fiche est-elle vraie ?</p>${FILIALES_K.map((x) => `<label class="k-case"><input type="checkbox" data-k-filiale="${f.id}" value="${x}" ${(resume.filiales || []).includes(x) ? 'checked' : ''}>${x}</label>`).join('')}</div></details><span>Version ${f.version}</span><span>mise à jour ${n(ilYA(f.maj_le))}</span>${f.verifiee_le ? `<span>vérifiée le ${n(jourCourt(f.verifiee_le))}</span>` : ''}<span>${sources.length} source${sources.length > 1 ? 's' : ''}</span></div></div>
+        <div class="k-meta"><span class="k-classement">${choixPerimetre('atlas_fiches', f.id, (etat.fiches.find((x) => x.id === f.id) || f).perimetre)}<input type="text" class="k-input-domaine" list="liste-domaines-fiche" value="${n(f.domaine)}" data-k-classer="atlas_fiches" data-id="${f.id}" data-champ="domaine" aria-label="Domaine"><datalist id="liste-domaines-fiche">${[...new Set((etat.fiches || []).map((x) => x.domaine))].map((d) => `<option value="${n(d)}">`).join('')}</datalist></span><details class="k-menu k-menu-filiales"><summary>${etiquettesFiliales(resume.filiales)}</summary><div class="k-menu-corps"><p class="doux petit">Pour quelles filiales cette fiche est-elle vraie ?</p>${FILIALES_K.map((x) => `<label class="k-case"><input type="checkbox" data-k-filiale="${f.id}" value="${x}" ${(resume.filiales || []).includes(x) ? 'checked' : ''}>${x}</label>`).join('')}</div></details><span class="k-age-fiche">${dates.length ? `Dernière information : <b>${moisAn(dates[dates.length - 1])}</b>` : 'Sources non datées'}</span>${anciennes.size ? `<span class="k-anciennes">${anciennes.size} source${anciennes.size > 1 ? 's' : ''} de plus de deux ans</span>` : ''}<span>Version ${f.version}</span><span>mise à jour ${n(ilYA(f.maj_le))}</span>${f.verifiee_le ? `<span>vérifiée le ${n(jourCourt(f.verifiee_le))}</span>` : ''}<span>${sources.length} source${sources.length > 1 ? 's' : ''}</span></div></div>
         <div class="k-fiche-actions">${f.etat === 'a_verifier' ? `<div class="k-segments etat-a_verifier"><label class="ici">Contradiction à trancher</label><button type="button" class="bouton second petit" data-action="fiche-tranchee" data-slug="${n(slug)}">Tranchée</button></div>` : ''}<button class="bouton second" data-action="fiche-modifier" data-slug="${n(slug)}">Modifier</button></div></div>
     </header>
     ${bougees.length ? `<p class="k-avis">${bougees.map((d) => puceNumevo(d, true)).join(' ')} a bougé depuis la dernière mise à jour de cette fiche. Je la reprends à la prochaine routine.</p>` : ''}
     <div class="k-fiche ${sommaire.length > 1 ? 'avec-sommaire' : ''}">
       ${sommaire.length > 1 ? `<nav class="k-sommaire" aria-label="Sommaire"><h3>Sommaire</h3>${sommaire.map((s) => `<a href="#" data-ancre="${s.ancre}">${n(s.titre)}</a>`).join('')}</nav>` : ''}
-      <div class="k-lecture"><article class="contenu-fiche">${rendreMarkdown(f.contenu) || '<p class="doux">Fiche vide. Clique sur Modifier pour la rédiger.</p>'}</article>
+      <div class="k-lecture"><article class="contenu-fiche">${rendreMarkdown(f.contenu, { anciennes }) || '<p class="doux">Fiche vide. Clique sur Modifier pour la rédiger.</p>'}</article>
         ${avant || apres ? `<nav class="k-suite" aria-label="Fiches voisines">${avant ? `<a href="#fiche/${n(avant.slug)}"><small>Précédente dans ${n(f.domaine)}</small>${n(avant.titre)}</a>` : '<span></span>'}${apres ? `<a class="apres" href="#fiche/${n(apres.slug)}"><small>Suivante dans ${n(f.domaine)}</small>${n(apres.titre)}</a>` : ''}</nav>` : ''}</div>
       <aside class="k-cote">
         <section><h3>Sources <small>${sources.length}</small></h3>${sources.map(ligneSource).join('') || '<p class="doux petit">Aucune source.</p>'}</section>
@@ -2975,6 +3065,15 @@ function dessinerFond() {
     if (actif) { champ.focus(); champ.setSelectionRange(champ.value.length, champ.value.length); }
   }
   if (nom === 'import') chargerHistorique();
+  if (etat.sectionVoulue) {
+    const ancre = etat.sectionVoulue;
+    setTimeout(() => {
+      const s = document.getElementById(ancre);
+      if (!s || etat.sectionVoulue !== ancre) return;
+      etat.sectionVoulue = null;
+      window.scrollTo({ top: s.getBoundingClientRect().top + window.scrollY - 150 });
+    }, 30);
+  }
 }
 
 /** L'anneau du contrat se remplit depuis sa valeur précédente, et se ferme avec un effet quand tout est tenu. */
@@ -3030,6 +3129,15 @@ function router() {
 
 /** Filtre en direct les listes de l'espace Connaissance, et masque les groupes devenus vides. */
 function filtrerK(id, valeur) {
+  const zone = $('.k-resultats');
+  if (id === 'filtre-fiches' && zone) {
+    const actif = Boolean(valeur.trim());
+    zone.innerHTML = actif ? resultatsK(valeur) : '';
+    zone.hidden = !actif;
+    document.querySelectorAll('.k-vue-ensemble, .k-principal > .k-groupe').forEach((e) => { e.hidden = actif; });
+    document.querySelectorAll('.k-aucun').forEach((a) => { a.hidden = !actif || zone.innerHTML !== ''; });
+    return;
+  }
   const q = id === 'filtre-cas' ? normaliser(valeur) : valeur.trim().toLowerCase();
   const ligne = { 'filtre-fiches': '.k-ligne-fiche', 'filtre-glossaire': '.glossaire .terme', 'filtre-cas': '.ligne-cas', 'filtre-decisions': '.pile-decisions .decision', 'filtre-docs': '.k-doc' }[id];
   let visibles = 0;
@@ -3058,6 +3166,8 @@ document.addEventListener('click', (evenement) => {
   const cible = evenement.target;
   if (!(cible.closest && cible.closest('.rattache'))) document.querySelectorAll('.rattache-suggestions').forEach((b) => { b.hidden = true; });
   if (cible.closest && cible.closest('[data-favori]')) { evenement.preventDefault(); bulle('Fais glisser ce bouton dans la barre de favoris, sans cliquer dessus.'); return; }
+  const trouve = cible.closest && cible.closest('.k-trouve');
+  if (trouve) etat.sectionVoulue = trouve.dataset.section || null;
   const renvoi = cible.closest && cible.closest('[data-source]');
   if (renvoi) {
     evenement.preventDefault();
