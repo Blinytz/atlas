@@ -1,12 +1,12 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=81';
-import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=81';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=81';
-import { rendreMarkdown, definirTitres } from './markdown.js?v=81';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=81';
-import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=81';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=81';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=82';
+import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=82';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=82';
+import { rendreMarkdown, definirTitres } from './markdown.js?v=82';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=82';
+import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=82';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=82';
 
-const VERSION = '81';
+const VERSION = '82';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -1380,7 +1380,7 @@ function vueGlossaire() {
 
 // ---------- Bibliothèque de documents ----------
 
-const EXTRACTIONS = { ok: 'Texte lu', partielle: 'Lu en partie', description_a_faire: 'Description à faire', echec: 'Illisible' };
+const EXTRACTIONS = { ok: 'Texte copié', partielle: 'Texte copié, sans les images', description_a_faire: 'Description à faire', echec: 'Illisible' };
 function tailleLisible(o) { if (!o) return ''; if (o < 1024 * 1024) return `${Math.max(1, Math.round(o / 1024))} Ko`; return `${(o / 1024 / 1024).toFixed(1).replace('.', ',')} Mo`; }
 function formatDoc(doc) {
   if (doc.lien && !doc.chemin) return 'lien';
@@ -1451,7 +1451,7 @@ async function panneauDocument(id) {
   if (location.hash !== `#document/${id}`) return;
   const liesDoc = (doc.sujets || []).map((x) => etat.demandes.find((d) => d.id === x)).filter(Boolean);
   const f = formatDoc(doc);
-  const infos = [['Type', doc.type_doc], ['Domaine', doc.domaine], ['Filiale', doc.filiale], ['Date', doc.date_doc ? jourCourt(doc.date_doc) : ''], ['Taille', tailleLisible(doc.taille)], ['Lecture', EXTRACTIONS[doc.extraction] || doc.extraction]].filter(([, v]) => v);
+  const infos = [['Type', doc.type_doc], ['Domaine', doc.domaine], ['Filiale', doc.filiale], ['Date', doc.date_doc ? jourCourt(doc.date_doc) : ''], ['Taille', tailleLisible(doc.taille)], ['Texte', EXTRACTIONS[doc.extraction] || doc.extraction]].filter(([, v]) => v);
   ouvrirPanneau(`<div class="panneau-tete"><div class="gros k-doc-tete"><span class="k-format f-${f}">${f === 'lien' ? 'Lien' : f.toUpperCase()}</span><div><h2>${n(nomSansExtension(doc.nom))}</h2>${doc.resume ? `<p class="doux">${n(doc.resume)}</p>` : ''}</div></div><div class="boutons">${doc.chemin ? `<button class="bouton" data-action="doc-ouvrir" data-doc="${doc.id}">Ouvrir le fichier</button>` : ''}${doc.lien ? `<a class="bouton" href="${n(doc.lien)}" target="_blank" rel="noopener">Ouvrir le lien</a>` : ''}<button class="bouton second" data-action="fermer">Fermer</button></div></div>
     <dl class="k-infos"><div><dt>Périmètre</dt><dd>${choixPerimetre('atlas_documents', doc.id, doc.perimetre)}</dd></div><div><dt>Domaine</dt><dd><input type="text" class="k-input-domaine" list="liste-domaines-doc" value="${n(doc.domaine || '')}" data-k-classer="atlas_documents" data-id="${doc.id}" data-champ="domaine" aria-label="Domaine"><datalist id="liste-domaines-doc">${[...new Set([...(etat.documents || []).map((x) => x.domaine), ...(etat.fiches || []).map((x) => x.domaine)].filter(Boolean))].map((d) => `<option value="${n(d)}">`).join('')}</datalist></dd></div>${infos.filter(([k]) => k !== 'Domaine').map(([k, v]) => `<div><dt>${k}</dt><dd>${n(v)}</dd></div>`).join('')}${!doc.classe ? '<div><dt>Classement</dt><dd><i class="k-pastille">À classer</i></dd></div>' : ''}${doc.statut === 'remplace' ? '<div><dt>Statut</dt><dd>Remplacé par une version plus récente</dd></div>' : ''}</dl>
     ${liesDoc.length ? `<div class="section"><h3>Demandes liées</h3><div class="sujets-lies">${liesDoc.map((d) => puceNumevo(d, true)).join('')}</div></div>` : ''}
@@ -1462,24 +1462,36 @@ function journalDocs(texte) {
   const zone = $('#journal-docs');
   if (zone) zone.insertAdjacentHTML('beforeend', `<div>${n(texte)}</div>`);
 }
+/** Un fichier en échec n'arrête pas les suivants : la liste des échecs reste affichée à la fin. */
 async function deposerFichiers(fichiers) {
+  const echecs = [];
   for (const fichier of fichiers) {
-    journalDocs(`${fichier.name} : lecture…`);
-    const empreinte = await empreinteFichier(fichier);
-    if ((etat.documents || []).some((d) => d.empreinte === empreinte)) { journalDocs(`${fichier.name} : déjà dans la bibliothèque, ignoré.`); continue; }
-    const { passages, extraction } = await extraireDocument(fichier);
-    const nomSur = fichier.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.-]+/g, '_');
-    const chemin = `${empreinte.slice(0, 2)}/${empreinte}/${nomSur}`;
-    const envoi = await base.storage.from('atlas-docs').upload(chemin, fichier, { contentType: fichier.type || 'application/octet-stream', upsert: false });
-    if (envoi.error && !/exists/i.test(envoi.error.message)) { journalDocs(`${fichier.name} : échec de l'envoi (${envoi.error.message}).`); continue; }
-    const [doc] = await verifier(base.from('atlas_documents').insert({ nom: fichier.name, empreinte, taille: fichier.size, mime: fichier.type || null, chemin, extraction, classe: false, statut: 'actif', sujets: [] }).select(), 'Enregistrement du document');
-    // Même nom, contenu différent : c'est une nouvelle version, l'ancienne est marquée remplacée sans être supprimée
-    const anciennes = (etat.documents || []).filter((d) => d.statut === 'actif' && d.nom.toLowerCase() === fichier.name.toLowerCase());
-    for (const a of anciennes) { await verifier(base.from('atlas_documents').update({ statut: 'remplace', remplace_par: doc.id }).eq('id', a.id), 'Remplacement'); Object.assign(a, { statut: 'remplace', remplace_par: doc.id }); }
-    const lignes = passages.map((x, i) => ({ document_id: doc.id, ordre: i + 1, repere: x.repere, texte: x.texte }));
-    for (let i = 0; i < lignes.length; i += 100) await verifier(base.from('atlas_doc_passages').insert(lignes.slice(i, i + 100)), 'Enregistrement du texte');
-    etat.documents.push(doc);
-    journalDocs(`${fichier.name} : ${EXTRACTIONS[extraction].toLowerCase()}, ${passages.length} passage${passages.length > 1 ? 's' : ''}${anciennes.length ? ', remplace la version précédente' : ''}.`);
+    try {
+      journalDocs(`${fichier.name} : copie du texte…`);
+      const empreinte = await empreinteFichier(fichier);
+      if ((etat.documents || []).some((d) => d.empreinte === empreinte)) { journalDocs(`${fichier.name} : déjà dans la bibliothèque, ignoré.`); continue; }
+      const { passages, extraction } = await extraireDocument(fichier);
+      const nomSur = fichier.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w.-]+/g, '_');
+      const chemin = `${empreinte.slice(0, 2)}/${empreinte}/${nomSur}`;
+      const envoi = await base.storage.from('atlas-docs').upload(chemin, fichier, { contentType: fichier.type || 'application/octet-stream', upsert: false });
+      if (envoi.error && !/exists/i.test(envoi.error.message)) { throw new Error(envoi.error.message); }
+      const [doc] = await verifier(base.from('atlas_documents').insert({ nom: fichier.name, empreinte, taille: fichier.size, mime: fichier.type || null, chemin, extraction, classe: false, statut: 'actif', sujets: [] }).select(), 'Enregistrement du document');
+      // Même nom, contenu différent : c'est une nouvelle version, l'ancienne est marquée remplacée sans être supprimée
+      const anciennes = (etat.documents || []).filter((d) => d.statut === 'actif' && d.nom.toLowerCase() === fichier.name.toLowerCase());
+      for (const a of anciennes) { await verifier(base.from('atlas_documents').update({ statut: 'remplace', remplace_par: doc.id }).eq('id', a.id), 'Remplacement'); Object.assign(a, { statut: 'remplace', remplace_par: doc.id }); }
+      const lignes = passages.map((x, i) => ({ document_id: doc.id, ordre: i + 1, repere: x.repere, texte: x.texte }));
+      for (let i = 0; i < lignes.length; i += 100) await verifier(base.from('atlas_doc_passages').insert(lignes.slice(i, i + 100)), 'Enregistrement du texte');
+      etat.documents.push(doc);
+      journalDocs(`${fichier.name} : ${EXTRACTIONS[extraction].toLowerCase()}, ${passages.length} passage${passages.length > 1 ? 's' : ''}${anciennes.length ? ', remplace la version précédente' : ''}.`);
+    } catch (e) {
+      const illisible = e && (e.name === 'NotReadableError' || e.name === 'NotFoundError');
+      echecs.push(fichier.name);
+      journalDocs(`${fichier.name} : non déposé. ${illisible ? 'Le navigateur ne peut pas ouvrir le fichier. Ferme-le dans Word ou PowerPoint, vérifie qu\'il est bien téléchargé sur ton poste, puis redépose-le.' : (e && e.message) || 'Erreur inconnue.'}`);
+    }
+  }
+  if (echecs.length) {
+    journalDocs(`À redéposer (${echecs.length}) : ${echecs.join(', ')}.`);
+    bulle(`${echecs.length} fichier${echecs.length > 1 ? 's' : ''} non déposé${echecs.length > 1 ? 's' : ''}, détail en haut de la page`, true);
   }
   const zone = $('#journal-docs');
   const garde = zone ? zone.innerHTML : '';
