@@ -1,12 +1,12 @@
-import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=84';
-import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=84';
-import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=84';
-import { rendreMarkdown, definirTitres } from './markdown.js?v=84';
-import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=84';
-import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=84';
-import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=84';
+import { SUPABASE_URL, SUPABASE_CLE } from './config.js?v=85';
+import { convertirExport, convertirApi, choisirTickets, filtrer, empreinte } from './jira.js?v=85';
+import { neutraliser as n, rendreTexteJira, dateCourte, dateHeure } from './texte.js?v=85';
+import { rendreMarkdown, definirTitres } from './markdown.js?v=85';
+import { extraireDocument, empreinteFichier, lireClasseur } from './extraction.js?v=85';
+import { extraireTexte, lisible, liberer } from './extraction-pj.js?v=85';
+import { ETAPES, etapeTicket, ticketOuvert, vueDemande, inventaireGroupes, initiales, teintePersonne } from './modele.js?v=85';
 
-const VERSION = '84';
+const VERSION = '85';
 const base = window.supabase.createClient(SUPABASE_URL, SUPABASE_CLE);
 const $ = (selecteur) => document.querySelector(selecteur);
 
@@ -439,7 +439,8 @@ function signatureRegul(ticket, motif) {
 }
 function regulIgnore(ticket, motif) {
   const t = (etat.parCle && etat.parCle.get(ticket.cle)) || ticket;
-  return Boolean(t.regul_ignore && t.regul_ignore[motif] != null && t.regul_ignore[motif] === signatureRegul(t, motif));
+  // « toujours » : écarté pour de bon, même si l'état du ticket change
+  return Boolean(t.regul_ignore && t.regul_ignore[motif] != null && (t.regul_ignore[motif] === 'toujours' || t.regul_ignore[motif] === signatureRegul(t, motif)));
 }
 /** Une régularisation cochée reste « faite » jusqu'au prochain import, qui seul dit ce qu'il en est vraiment dans Jira. */
 function regulFaite(ticket) {
