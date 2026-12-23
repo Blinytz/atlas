@@ -494,6 +494,7 @@ label.case { display: flex; align-items: center; gap: 6px; }
 
 /* Motifs de régularisation écartés */
 .lien-bouton.ecarter { font-size: 12px; padding: 0 2px; margin-right: 6px; color: var(--encre-douce); text-decoration: underline; }
+.regul-reste { margin: 14px 2px 0; }
 .cle.ecartee { background: var(--creux); color: var(--encre-douce); }
 
 /* Accès direct à chaque ticket Jira d'une demande */
